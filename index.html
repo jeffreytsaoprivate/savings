@@ -275,7 +275,9 @@ function renderChart() {
     const T = d => Date.parse(d + 'T12:00:00');
     const data = [...(before ? [{ x: T(from), y: before.apy }] : []), ...inside.map(p => ({ x: T(p.date), y: p.apy, src: p.source }))];
     if (data.length && data.at(-1).x < T(todayStr)) data.push({ x: T(todayStr), y: data.at(-1).y, carried: true });
-    return { label, data, borderColor: color, backgroundColor: color, borderWidth: width, stepped: 'before', pointRadius: 0, pointHoverRadius: 5, pointHitRadius: 8, _id: id, ...extra };
+    // a single observation can't draw a line, so show it as a dot
+    const single = data.filter(p => !p.carried).length === 1 && data.length === 1;
+    return { label, data, borderColor: color, backgroundColor: color, borderWidth: width, stepped: 'before', pointRadius: single ? (extra.order === 3 ? 3.5 : 5) : 0, pointBorderColor: css('--surface-1'), pointBorderWidth: single ? 1.5 : 0, pointHoverRadius: single ? 7 : 5, pointHitRadius: 8, clip: 8, _id: id, ...extra };
   };
   const ds = [];
   const ids = visibleIds();
@@ -291,13 +293,20 @@ function renderChart() {
     + (state.bench ? `<span><i class="sw dash"></i>Fed funds (upper)</span>` : '');
 
   const allY = ds.flatMap(d => d.data.map(p => p.y));
+  // x range: the chosen window, with a little room on the right so today's points aren't cut off;
+  // if everything sits on one date (e.g. the first run), centre a 2-week window on it so dots are readable
+  const realX = [...new Set(ds.filter(d => d._id !== '_fedfunds').flatMap(d => d.data.filter(p => !p.carried).map(p => p.x)))];
+  const DAY = 864e5;
+  let xmin = state.range ? Date.parse(from + 'T00:00:00') : undefined, xmax = Date.parse(todayStr + 'T23:59:59'), unit = state.range && state.range <= 6 ? 'week' : 'month';
+  if (realX.length === 1) { xmin = realX[0] - 7 * DAY; xmax = realX[0] + 7 * DAY; unit = 'day'; }
+  else { const span = xmax - (xmin ?? Math.min(...realX, xmax - 30 * DAY)); xmax += span * 0.015; }
   const cfg = {
     type: 'line', data: { datasets: ds },
     options: {
       responsive: true, maintainAspectRatio: false, animation: false, parsing: false, normalized: true,
       interaction: { mode: 'nearest', intersect: false, axis: 'xy' },
       scales: {
-        x: { type: 'time', min: state.range ? Date.parse(from + 'T00:00:00') : undefined, max: Date.parse(todayStr + 'T23:59:59'), time: { unit: state.range && state.range <= 6 ? 'week' : 'month', tooltipFormat: 'MMM d, yyyy' }, grid: { color: css('--grid') }, ticks: { color: css('--text-secondary') }, border: { color: css('--border') } },
+        x: { type: 'time', min: xmin, max: xmax, time: { unit, tooltipFormat: 'MMM d, yyyy' }, grid: { color: css('--grid') }, ticks: { color: css('--text-secondary') }, border: { color: css('--border') } },
         y: { suggestedMin: Math.max(0, Math.floor(Math.min(...allY, 3) - 0.25)), suggestedMax: Math.ceil(Math.max(...allY, 4) + 0.1), grid: { color: css('--grid') }, ticks: { color: css('--text-secondary'), callback: v => v.toFixed(2) + '%' }, border: { display: false }, title: { display: true, text: 'APY', color: css('--text-secondary') } },
       },
       plugins: {
@@ -346,11 +355,15 @@ function renderTable() {
     return { ...r, _mine: mine.includes(r.id), d3: r.apy != null && a3 != null ? Math.round((r.apy - a3) * 100) : null, d12: r.apy != null && a12 != null ? Math.round((r.apy - a12) * 100) : null };
   });
   const { k, dir } = state.sort;
-  rows.sort((a, b) => (b._mine - a._mine) || cmp(a[k === 'mine' ? '_mine' : k], b[k === 'mine' ? '_mine' : k]) * dir);
+  // your banks stay in their sorted place (highlighted), not pinned to the top; blanks always sort last
+  const key = k === 'mine' ? '_mine' : k;
+  rows.sort((a, b) => cmp(a[key], b[key], dir) || cmp(a.apy, b.apy, -1) || a.bank.localeCompare(b.bank));
   $('#tbl thead').innerHTML = '<tr>' + COLS.map(c => `<th class="${c.n ? 'n' : ''}" data-k="${c.k}">${c.t}${state.sort.k === c.k ? (dir > 0 ? ' ▲' : ' ▼') : ''}</th>`).join('') + '</tr>';
   $('#tbl tbody').innerHTML = rows.map(r => `<tr data-id="${r.id}" class="${r._mine ? 'mine' : ''} ${passesMinBal(r) ? '' : 'dim'}">${COLS.map(c => `<td class="${c.n ? 'n' : ''}">${c.w(r, cmap[r.id])}</td>`).join('')}</tr>`).join('');
 }
-const cmp = (a, b) => (a == null) - (b == null) || (typeof a === 'string' ? a.localeCompare(b) : (a ?? 0) - (b ?? 0));
+const blank = v => v == null || v === '' || (typeof v === 'number' && !isFinite(v));
+const cmp = (a, b, dir = 1) => blank(a) || blank(b) ? blank(a) - blank(b)          // values first, blanks last — in either direction
+  : (typeof a === 'string' ? a.localeCompare(b) : (a > b) - (a < b)) * dir;
 $('#tbl').addEventListener('click', e => {
   const th = e.target.closest('th');
   if (th) { const k = th.dataset.k; state.sort = { k, dir: state.sort.k === k ? -state.sort.dir : (['bank', 'req', 'asOf'].includes(k) ? 1 : -1) }; saveView(); renderTable(); return; }
