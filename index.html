@@ -135,6 +135,7 @@
     <div class="card">
       <h3 style="margin:0 0 4px">Scraper options</h3>
       <div style="display:flex;gap:20px;flex-wrap:wrap;align-items:center">
+        <label><input type="checkbox" id="s-autobf"> Build history automatically</label>
         <label>Backfill months <input type="number" id="s-months" min="1" max="36" style="width:70px"></label>
         <label>Snapshots per month <input type="number" id="s-per" min="1" max="4" style="width:60px"></label>
         <label><input type="checkbox" id="s-ai"> Use OpenAI when a page can't be parsed</label>
@@ -366,7 +367,7 @@ function renderSettings() {
   const have = new Set(mineIds());
   const opts = (catalog.banks.length ? catalog.banks : latest.rows).filter(b => !have.has(b.id));
   $('#addacct').innerHTML = opts.map(b => `<option value="${b.id}">${esc(b.bank)} · ${esc(b.product)}</option>`).join('');
-  $('#s-months').value = settings.backfillMonths ?? 12; $('#s-per').value = settings.snapshotsPerMonth ?? 2;
+  $('#s-autobf').checked = settings.autoBackfill !== false; $('#s-months').value = settings.backfillMonths ?? 12; $('#s-per').value = settings.snapshotsPerMonth ?? 2;
   $('#s-ai').checked = !!settings.useAI; $('#s-aireq').checked = !!settings.aiRequirements; $('#s-model').value = settings.aiModel || 'gpt-4o-mini';
   $('#s-sources').value = settings.defaultSources || '';
   const f = (b, k, w, ph = '') => `<input type="text" data-k="${k}" value="${esc(b[k] ?? '')}" ${w ? `style="min-width:${w}px"` : ''} placeholder="${esc(ph)}">`;
@@ -382,6 +383,7 @@ function renderSettings() {
         <label>Search hint ${f(b, 'searchHint', 170, b.product || 'e.g. Platinum Savings')}</label>
         <span class="chips">${statusChips(b)}</span>
       </div>
+      <div class="small" style="margin-top:4px">${historyLine(b)}</div>
       ${sites.length ? `<div class="sites">${sites.map(d => `<span class="muted">${esc(d)} page</span><input type="text" data-site="${esc(d)}" value="${esc(urls[d] || '')}" placeholder="found by search on the next run">`).join('')}</div>` : ''}
     </td></tr>`; }).join('') || '<tr><td colspan="9" class="muted">The catalog is created by the first script run.</td></tr>';
 }
@@ -407,6 +409,11 @@ function chip(a, label) {
   const tip = [a.ok ? `Rate read: ${a.apy}%` : 'Failed', a.search ? 'Search: ' + (SEARCH_TXT[a.search] || a.search) : '', a.query ? 'Query: ' + a.query : '', a.url ? 'Page: ' + a.url : '', a.note && a.note !== 'ok' ? 'Detail: ' + a.note : ''].filter(Boolean).join('\n');
   const searchTag = a.search === 'found' ? ' <span class="muted">· found</span>' : a.search === 'not found' ? ' <span class="muted">· no page</span>' : a.search === 'failed' ? ' <span class="muted">· search failed</span>' : '';
   return `<span class="chip ${a.ok ? 'ok' : 'fail'}" title="${esc(tip)}"><span class="ic">${a.ok ? '✓' : '✗'}</span>${esc(label)}${a.ok ? ` <b>${a.apy.toFixed(2)}%</b>` : ''}${searchTag}</span>`;
+}
+function historyLine(b) {
+  const h = rowById(b.id)?.history;
+  if (!h) return `<span class="muted">History: ${rowById(b.id)?.attempts?.some(a => a.ok) ? (settings.autoBackfill === false ? 'not built yet — automatic history is off (run the script with --backfill)' : 'will be built on the next run') : 'waiting for a working source — history is only built from a page that gives the right rate today'}</span>`;
+  return `<span class="muted">History: ${h.points} archived point${h.points === 1 ? '' : 's'} (${h.snapshots} snapshots, ${h.months} months) from </span><a href="${esc(h.url)}" target="_blank" rel="noopener">${esc(srcName(h.source))}</a><span class="muted">, built ${esc(h.at)}${h.replaced ? ' · replaced history from an earlier page' : ''}</span>${h.warn ? `<div class="fail">⚠ ${esc(h.warn)}</div>` : ''}${h.points === 0 ? '<div class="muted">No archived copies of this page could be read; history will grow from the weekly runs.</div>' : ''}`;
 }
 function statusChips(b, attempts) {
   attempts ||= rowById(b.id)?.attempts || [];
@@ -437,7 +444,7 @@ $('#cat').addEventListener('click', e => {
 });
 $('#addbank').onclick = () => { catalog.banks.push({ id: 'new' + (catalog.banks.length + 1), bank: '', product: 'Savings', da: '', daMatch: 'Savings', url: '', notes: '', sources: '', searchHint: '', urls: {}, enabled: true }); renderSettings(); };
 $('#save').onclick = async () => {
-  settings.backfillMonths = +$('#s-months').value || 12; settings.snapshotsPerMonth = +$('#s-per').value || 2;
+  settings.autoBackfill = $('#s-autobf').checked; settings.backfillMonths = +$('#s-months').value || 12; settings.snapshotsPerMonth = +$('#s-per').value || 2;
   settings.useAI = $('#s-ai').checked; settings.aiRequirements = $('#s-aireq').checked; settings.aiModel = $('#s-model').value.trim() || 'gpt-4o-mini';
   settings.defaultSources = $('#s-sources').value.trim() || DEFAULT_SOURCES;
   const ids = catalog.banks.map(b => b.id); if (new Set(ids).size !== ids.length) { $('#savemsg').textContent = 'Each bank needs a unique id.'; return; }
@@ -453,7 +460,7 @@ $('#save').onclick = async () => {
 // ─────────── debug ───────────
 function renderDebug() {
   if (!runs.length) { $('#runs').innerHTML = '<span class="muted">No runs logged yet.</span>'; return; }
-  $('#runs').innerHTML = runs.map((r, i) => `<details ${i === 0 ? 'open' : ''}><summary><b>${r.startedAt?.replace('T', ' ').slice(0, 16)}</b> · ${r.ok}/${r.banks} banks · ${r.seconds}s${r.backfill ? ` · backfill ${r.histPoints} points` : ''}${r.useAI ? ' · AI' : ''}</summary>
+  $('#runs').innerHTML = runs.map((r, i) => `<details ${i === 0 ? 'open' : ''}><summary><b>${r.startedAt?.replace('T', ' ').slice(0, 16)}</b> · ${r.ok}/${r.banks} banks · ${r.seconds}s${r.backfill ? ` · history for ${r.histBanks ?? ''} bank${r.histBanks === 1 ? '' : 's'}: ${r.histPoints} points` : ''}${r.useAI ? ' · AI' : ''}</summary>
     <table><thead><tr><th>Bank</th><th class="n">APY</th><th>Sources tried (hover for details)</th><th>Problems / what the page showed</th><th>Backfill</th></tr></thead><tbody>
     ${(r.results || []).map(x => `<tr><td class="${x.ok ? 'ok' : 'fail'}">${x.ok ? '✓' : '✗'} ${esc(x.id)}</td><td class="n">${fmtPct(x.apy)}</td>
       <td><span class="chips">${(x.attempts || []).map(a => chip(a, srcName(a.source))).join('') || esc(x.source || '')}</span>${x.daProduct ? `<div class="small muted">matched "${esc(x.daProduct)}"</div>` : ''}</td>
