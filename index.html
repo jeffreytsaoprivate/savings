@@ -132,8 +132,8 @@
     </div>
     <div class="card">
       <h3 style="margin:0 0 4px">Bank catalog</h3>
-      <div class="small muted" style="margin-bottom:8px">The weekly script reads this list. <b>DepositAccounts page</b> is the file name under depositaccounts.com/banks/ (or a full URL). <b>Product match</b> is a regex for the account name in that page's rate table. Debug shows the names the scraper saw when a match fails.</div>
-      <div class="tablewrap"><table class="cat" id="cat"><thead><tr><th>On</th><th>id</th><th>Bank</th><th>Product</th><th>DepositAccounts page</th><th>Product match</th><th>Bank URL</th><th>Notes / requirements</th><th></th></tr></thead><tbody></tbody></table></div>
+      <div class="small muted" style="margin-bottom:8px">The weekly script reads this list. <b>DepositAccounts page</b> is the file name under depositaccounts.com/banks/ (or a full URL). <b>Product match</b> is a regex for the account name in that page's rate table. If DepositAccounts and the bank's page both fail, the script tries NerdWallet, then Bankrate; it finds those pages by web search and fills in the URLs, which you can correct here. Debug shows what each source returned.</div>
+      <div class="tablewrap"><table class="cat" id="cat"><thead><tr><th>On</th><th>id</th><th>Bank</th><th>Product</th><th>DepositAccounts page</th><th>Product match</th><th>Bank URL</th><th>NerdWallet URL</th><th>Bankrate URL</th><th>Notes / requirements</th><th></th></tr></thead><tbody></tbody></table></div>
       <button class="btn" id="addbank" style="margin-top:10px">Add bank</button>
     </div>
     <div style="display:flex;gap:10px"><button class="btn primary" id="save">Save settings</button><span id="savemsg" class="small muted" style="align-self:center"></span></div>
@@ -292,7 +292,7 @@ function renderChart() {
           backgroundColor: css('--surface-1'), titleColor: css('--text-primary'), bodyColor: css('--text-primary'), borderColor: css('--border'), borderWidth: 1, padding: 10, boxPadding: 4, usePointStyle: true,
           callbacks: {
             label: c => ` ${c.dataset.label}: ${c.parsed.y.toFixed(2)}%`,
-            afterLabel: c => { const p = c.raw; return p.carried ? '  (last observed value)' : p.src ? `  source: ${p.src.replace('wayback:', 'archived ')}` : ''; },
+            afterLabel: c => { const p = c.raw; return p.carried ? '  (last observed value)' : p.src ? `  source: ${p.src.startsWith('wayback:') ? 'archived ' + (SRC[p.src.slice(8)] || p.src.slice(8)) : SRC[p.src] || p.src}` : ''; },
           },
         },
       },
@@ -320,8 +320,9 @@ const COLS = [
   { k: 'maxBalance', t: 'Max balance', n: 1, w: r => r.maxBalance ? fmtUsd(r.maxBalance) : '–' },
   { k: 'minOpen', t: 'Min to open', n: 1, w: r => fmtUsd(r.minOpen) },
   { k: 'req', t: 'Tiers · requirements · notes', w: r => `<div class="note">${(r.tiers || []).length ? 'Tiers: ' + r.tiers.map(t => `${fmtPct(t.apy)} ${fmtUsd(t.from)}–${t.to ? fmtUsd(t.to) : '+'}`).join(', ') + '<br>' : ''}${esc(r.requirements || '')}${r.requirements && r.notes ? '<br>' : ''}${esc(r.notes || '')}</div>` },
-  { k: 'asOf', t: 'As of', w: r => `<span class="${r.stale ? 'stale' : ''}">${r.asOf || '–'}${r.stale ? ' (last good)' : ''}</span>${r.sourceUrl ? `<div class="small"><a href="${esc(r.sourceUrl)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${r.source === 'depositaccounts' ? 'DepositAccounts' : 'source'}</a>${r.url ? ` · <a href="${esc(r.url)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">bank</a>` : ''}</div>` : ''}` },
+  { k: 'asOf', t: 'As of', w: r => `<span class="${r.stale ? 'stale' : ''}">${r.asOf || '–'}${r.stale ? ' (last good)' : ''}</span>${r.sourceUrl ? `<div class="small"><a href="${esc(r.sourceUrl)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${SRC[r.source] || 'source'}</a>${r.url ? ` · <a href="${esc(r.url)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">bank</a>` : ''}</div>` : ''}` },
 ];
+const SRC = { depositaccounts: 'DepositAccounts', bank: 'Bank site', 'bank+ai': 'Bank site (AI)', nerdwallet: 'NerdWallet', 'nerdwallet+ai': 'NerdWallet (AI)', bankrate: 'Bankrate', 'bankrate+ai': 'Bankrate (AI)' };
 const delta = v => v == null ? '<span class="muted">–</span>' : v === 0 ? '0 bp' : `<span class="${v > 0 ? 'up' : 'down'}">${v > 0 ? '+' : ''}${v} bp</span>`;
 function renderTable() {
   const mine = mineIds(), cmap = colorMap();
@@ -356,8 +357,8 @@ function renderSettings() {
   $('#s-ai').checked = !!settings.useAI; $('#s-aireq').checked = !!settings.aiRequirements; $('#s-model').value = settings.aiModel || 'gpt-4o-mini';
   const f = (b, k, w) => `<input type="text" data-k="${k}" value="${esc(b[k] ?? '')}" ${w ? `style="min-width:${w}px"` : ''}>`;
   $('#cat tbody').innerHTML = catalog.banks.map((b, i) => `<tr data-i="${i}"><td><input type="checkbox" data-k="enabled" ${b.enabled !== false ? 'checked' : ''}></td>
-    <td>${f(b, 'id')}</td><td>${f(b, 'bank', 130)}</td><td>${f(b, 'product', 130)}</td><td>${f({ ...b, da: b.daUrl || b.da }, 'da', 170)}</td><td>${f(b, 'daMatch')}</td><td>${f(b, 'url', 200)}</td><td>${f(b, 'notes', 260)}</td>
-    <td><button class="btn" data-del="${i}">✕</button></td></tr>`).join('') || '<tr><td colspan="9" class="muted">The catalog is created by the first script run.</td></tr>';
+    <td>${f(b, 'id')}</td><td>${f(b, 'bank', 130)}</td><td>${f(b, 'product', 130)}</td><td>${f({ ...b, da: b.daUrl || b.da }, 'da', 170)}</td><td>${f(b, 'daMatch')}</td><td>${f(b, 'url', 200)}</td><td>${f(b, 'nwUrl', 200)}</td><td>${f(b, 'brUrl', 200)}</td><td>${f(b, 'notes', 260)}</td>
+    <td><button class="btn" data-del="${i}">✕</button></td></tr>`).join('') || '<tr><td colspan="11" class="muted">The catalog is created by the first script run.</td></tr>';
 }
 $('#myaccts').addEventListener('input', e => { if (e.target.classList.contains('bal')) settings.myAccounts[+e.target.dataset.i].balance = e.target.value === '' ? null : +e.target.value; });
 $('#myaccts').addEventListener('click', e => { if (e.target.dataset.rm != null) { settings.myAccounts.splice(+e.target.dataset.rm, 1); renderSettings(); } });
@@ -393,7 +394,7 @@ function renderDebug() {
   $('#runs').innerHTML = runs.map((r, i) => `<details ${i === 0 ? 'open' : ''}><summary><b>${r.startedAt?.replace('T', ' ').slice(0, 16)}</b> · ${r.ok}/${r.banks} banks · ${r.seconds}s${r.backfill ? ` · backfill ${r.histPoints} points` : ''}${r.useAI ? ' · AI' : ''}</summary>
     <table><thead><tr><th>Bank</th><th class="n">APY</th><th>Source</th><th>Matched product</th><th>Problems / what the page showed</th><th>Backfill</th></tr></thead><tbody>
     ${(r.results || []).map(x => `<tr><td class="${x.ok ? 'ok' : 'fail'}">${x.ok ? '✓' : '✗'} ${esc(x.id)}</td><td class="n">${fmtPct(x.apy)}</td><td>${esc(x.source || '')}</td><td>${esc(x.daProduct || '')}</td>
-      <td class="small">${esc((x.tried || []).join(' | '))}${x.resolvedDaUrl ? `<br>resolved → ${esc(x.resolvedDaUrl)}` : ''}${!x.ok && x.candidates?.length ? '<br>seen: ' + esc(x.candidates.join('; ')) : ''}</td><td class="small">${esc(x.backfill || '')}</td></tr>`).join('')}
+      <td class="small">${esc((x.tried || []).join(' | '))}${x.resolvedDaUrl ? `<br>resolved → ${esc(x.resolvedDaUrl)}` : ''}${x.found ? '<br>found → ' + Object.values(x.found).map(esc).join(', ') : ''}${!x.ok && x.candidates?.length ? '<br>seen: ' + esc(x.candidates.join('; ')) : ''}</td><td class="small">${esc(x.backfill || '')}</td></tr>`).join('')}
     </tbody></table></details>`).join('');
 }
 
