@@ -1,0 +1,447 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>High-Yield Savings Rates</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns@3.0.0/dist/chartjs-adapter-date-fns.bundle.min.js"></script>
+<style>
+  :root {
+    color-scheme: light;
+    --surface-0: #f6f6f4; --surface-1: #ffffff; --border: #e4e4e0; --grid: #ededea;
+    --text-primary: #191919; --text-secondary: #666666; --text-muted: #8a8a8a;
+    --accent: #257de0; --other: #c9c9c5; --bench: #555555;
+    --good: #0a7a20; --bad: #c43b3c;
+    --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600; --s5: #ee7fac; --s6: #008a17; --s7: #6a4ce2; --s8: #ec4647;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      color-scheme: dark;
+      --surface-0: #111111; --surface-1: #191919; --border: #2e2e2e; --grid: #262626;
+      --text-primary: #efefef; --text-secondary: #9c9c9c; --text-muted: #7a7a7a;
+      --accent: #338ced; --other: #474747; --bench: #b0b0b0; --good: #3fbf55; --bad: #eb6263;
+      --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05; --s5: #e24d8b; --s6: #0aac23; --s7: #9887ef; --s8: #eb6263;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 -apple-system, "Segoe UI", system-ui, sans-serif; background: var(--surface-0); color: var(--text-primary); }
+  header { display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap; padding: 18px 24px 0; }
+  h1 { font-size: 20px; margin: 0; font-weight: 650; letter-spacing: -0.01em; }
+  .sub { color: var(--text-secondary); font-size: 13px; }
+  nav { display: flex; gap: 4px; margin-left: auto; }
+  nav button { border: 0; background: none; padding: 8px 12px; border-radius: 8px; color: var(--text-secondary); font: inherit; cursor: pointer; }
+  nav button.on { background: var(--surface-1); color: var(--text-primary); box-shadow: 0 0 0 1px var(--border); }
+  main { padding: 16px 24px 40px; max-width: 1400px; margin: 0 auto; }
+  .banner { padding: 10px 14px; border-radius: 10px; margin-bottom: 14px; background: #fff4d6; color: #5c4400; border: 1px solid #f0d58a; }
+  @media (prefers-color-scheme: dark) { .banner { background: #3a3010; color: #f5dc8c; border-color: #5c4a14; } }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin-bottom: 16px; }
+  .tile { background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; }
+  .tile .k { color: var(--text-secondary); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+  .tile .v { font-size: 26px; font-weight: 650; font-variant-numeric: tabular-nums; margin-top: 2px; }
+  .tile .d { color: var(--text-secondary); font-size: 12.5px; margin-top: 2px; }
+  .up { color: var(--good); } .down { color: var(--bad); }
+  .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; padding: 16px; margin-bottom: 16px; }
+  .filters { display: flex; gap: 18px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
+  .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+  .seg button { border: 0; background: none; padding: 5px 11px; font: inherit; font-size: 13px; color: var(--text-secondary); cursor: pointer; }
+  .seg button.on { background: var(--accent); color: #fff; }
+  .flabel { font-size: 12px; color: var(--text-secondary); margin-right: 6px; }
+  select, input[type=text], input[type=number] { font: inherit; font-size: 13px; padding: 5px 8px; border: 1px solid var(--border); border-radius: 7px; background: var(--surface-1); color: var(--text-primary); }
+  .chartwrap { position: relative; height: 430px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13px; color: var(--text-primary); margin: 4px 0 10px; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .sw { width: 18px; height: 3px; border-radius: 2px; display: inline-block; }
+  .sw.dash { background: repeating-linear-gradient(90deg, var(--bench) 0 5px, transparent 5px 9px) !important; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  th { color: var(--text-secondary); font-weight: 600; font-size: 12px; cursor: pointer; white-space: nowrap; user-select: none; position: sticky; top: 0; background: var(--surface-1); }
+  td.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  th.n { text-align: right; }
+  tr.mine td { background: color-mix(in srgb, var(--accent) 7%, transparent); }
+  tr.dim td { opacity: .5; }
+  tbody tr { cursor: pointer; } tbody tr:hover td { background: color-mix(in srgb, var(--text-primary) 4%, transparent); }
+  .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; margin-right: 6px; vertical-align: -1px; }
+  .note { color: var(--text-secondary); font-size: 12.5px; max-width: 340px; }
+  .stale { color: var(--text-muted); font-style: italic; }
+  .tablewrap { overflow: auto; max-height: 640px; }
+  .tab { display: none; } .tab.on { display: block; }
+  .btn { font: inherit; font-size: 13px; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface-1); color: var(--text-primary); cursor: pointer; }
+  .btn.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .acct { display: flex; gap: 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--border); }
+  .acct .name { flex: 1; }
+  .cat input[type=text] { width: 100%; min-width: 90px; }
+  .muted { color: var(--text-secondary); } .small { font-size: 12px; }
+  .ok { color: var(--good); } .fail { color: var(--bad); }
+  details summary { cursor: pointer; padding: 6px 0; }
+  .toast { position: fixed; bottom: 20px; right: 20px; background: var(--text-primary); color: var(--surface-1); padding: 10px 14px; border-radius: 8px; opacity: 0; transition: opacity .2s; }
+  .toast.on { opacity: 1; }
+  @media (max-width: 700px) { main, header { padding-left: 12px; padding-right: 12px; } .chartwrap { height: 320px; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>High-yield savings rates</h1>
+  <span class="sub" id="updated">Loading…</span>
+  <nav>
+    <button data-tab="rates" class="on">Rates</button>
+    <button data-tab="settings">Settings</button>
+    <button data-tab="debug">Debug</button>
+  </nav>
+</header>
+<main>
+  <div id="banner"></div>
+
+  <section class="tab on" id="tab-rates">
+    <div class="tiles" id="tiles"></div>
+    <div class="card">
+      <div class="filters">
+        <div><span class="flabel">Range</span><span class="seg" id="range">
+          <button data-v="3">3M</button><button data-v="6">6M</button><button data-v="12" class="on">12M</button><button data-v="0">All</button></span></div>
+        <div><span class="flabel">Show</span><span class="seg" id="show">
+          <button data-v="mine">My accounts</button><button data-v="top" class="on">+ Top 10</button><button data-v="all">All banks</button></span></div>
+        <div><span class="flabel">Max balance needed for APY</span>
+          <select id="minbal"><option value="">Any</option><option value="0">$0</option><option value="1000">≤ $1k</option><option value="5000">≤ $5k</option><option value="25000">≤ $25k</option></select></div>
+        <label class="small muted"><input type="checkbox" id="bench" checked> Fed funds (upper)</label>
+      </div>
+      <div class="legend" id="legend"></div>
+      <div class="chartwrap"><canvas id="chart"></canvas></div>
+      <div class="small muted" style="margin-top:6px">Step lines: the rate holds until the next observation. Click a table row to highlight that bank. Past points come from archived page snapshots (≈2 per month), so short-lived changes can be missed.</div>
+    </div>
+    <div class="card">
+      <div class="tablewrap"><table id="tbl"><thead></thead><tbody></tbody></table></div>
+    </div>
+  </section>
+
+  <section class="tab" id="tab-settings">
+    <div class="card">
+      <h3 style="margin:0 0 4px">My accounts</h3>
+      <div class="small muted" style="margin-bottom:8px">Balances are optional. With them, the tiles show your yearly interest and what the best rate would add.</div>
+      <div id="myaccts"></div>
+      <div style="display:flex;gap:8px;margin-top:10px"><select id="addacct"></select><button class="btn" id="addacctbtn">Add account</button></div>
+    </div>
+    <div class="card">
+      <h3 style="margin:0 0 4px">Scraper options</h3>
+      <div style="display:flex;gap:20px;flex-wrap:wrap;align-items:center">
+        <label>Backfill months <input type="number" id="s-months" min="1" max="36" style="width:70px"></label>
+        <label>Snapshots per month <input type="number" id="s-per" min="1" max="4" style="width:60px"></label>
+        <label><input type="checkbox" id="s-ai"> Use OpenAI when a page can't be parsed</label>
+        <label><input type="checkbox" id="s-aireq"> Use OpenAI to summarise requirements each run</label>
+        <label>Model <input type="text" id="s-model" style="width:130px"></label>
+      </div>
+    </div>
+    <div class="card">
+      <h3 style="margin:0 0 4px">Bank catalog</h3>
+      <div class="small muted" style="margin-bottom:8px">The weekly script reads this list. <b>DepositAccounts page</b> is the file name under depositaccounts.com/banks/ (or a full URL). <b>Product match</b> is a regex for the account name in that page's rate table. Debug shows the names the scraper saw when a match fails.</div>
+      <div class="tablewrap"><table class="cat" id="cat"><thead><tr><th>On</th><th>id</th><th>Bank</th><th>Product</th><th>DepositAccounts page</th><th>Product match</th><th>Bank URL</th><th>Notes / requirements</th><th></th></tr></thead><tbody></tbody></table></div>
+      <button class="btn" id="addbank" style="margin-top:10px">Add bank</button>
+    </div>
+    <div style="display:flex;gap:10px"><button class="btn primary" id="save">Save settings</button><span id="savemsg" class="small muted" style="align-self:center"></span></div>
+  </section>
+
+  <section class="tab" id="tab-debug">
+    <div class="card" id="runs"><span class="muted">Loading runs…</span></div>
+  </section>
+</main>
+<div class="toast" id="toast"></div>
+
+<script type="module">
+// ─────────── Firebase — same project as ../lib/firebase.js; data in artifacts/{appId}/public/data/highyieldsavings ───────────
+const FIREBASE_CONFIG = {
+  apiKey: "AIzaSyA9k81iD2mzPuLKBl76d6sdcLWvguDBzcs",
+  authDomain: "kids-15b5a.firebaseapp.com",
+  projectId: "kids-15b5a",
+  storageBucket: "kids-15b5a.firebasestorage.app",
+  messagingSenderId: "350263998718",
+  appId: "1:350263998718:web:8c1d356caa2df0da99cdaf",
+};
+const COLLECTION = 'highyieldsavings';
+const DEMO = new URLSearchParams(location.search).has('demo');
+
+const $ = s => document.querySelector(s);
+const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const fmtPct = v => v == null ? '–' : v.toFixed(2) + '%';
+const fmtUsd = v => v == null ? '–' : v === 0 ? '$0' : v >= 1e6 ? '$' + (v / 1e6).toFixed(v % 1e6 ? 1 : 0) + 'M' : v >= 1e3 ? '$' + (v / 1e3).toFixed(v % 1e3 ? 1 : 0) + 'k' : '$' + v;
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const toast = m => { const t = $('#toast'); t.textContent = m; t.classList.add('on'); setTimeout(() => t.classList.remove('on'), 2200); };
+
+let F = null;                  // firestore handles
+let latest = { rows: [] }, settings = { myAccounts: [] }, catalog = { banks: [], removedIds: [] }, obs = [], runs = [];
+const state = { range: 12, show: 'top', minbal: '', bench: true, picked: [], sort: { k: 'apy', dir: -1 } };
+try { Object.assign(state, JSON.parse(localStorage.getItem('hysa-view') || '{}')); } catch {}
+const saveView = () => { try { localStorage.setItem('hysa-view', JSON.stringify(state)); } catch {} };
+
+// ─────────── load ───────────
+async function load() {
+  if (DEMO) { demoData(); $('#banner').innerHTML = `<div class="banner"><b>Demo data.</b> Remove ?demo from the URL to load real rates.</div>`; return; }
+  const v = '10.12.2';
+  const { initializeApp } = await import(`https://www.gstatic.com/firebasejs/${v}/firebase-app.js`);
+  const fs = await import(`https://www.gstatic.com/firebasejs/${v}/firebase-firestore.js`);
+  const { getAuth, signInAnonymously } = await import(`https://www.gstatic.com/firebasejs/${v}/firebase-auth.js`);
+  const app = initializeApp(FIREBASE_CONFIG);
+  try { await signInAnonymously(getAuth(app)); } catch (e) { console.warn('anon sign-in', e); }
+  F = { db: fs.getFirestore(app), ...fs };
+  F.ref = id => F.doc(F.db, 'artifacts', FIREBASE_CONFIG.appId, 'public', 'data', COLLECTION, id);
+  const snap = await F.getDocs(F.collection(F.db, 'artifacts', FIREBASE_CONFIG.appId, 'public', 'data', COLLECTION));
+  const byId = new Map(snap.docs.map(x => [x.id, x.data()]));
+  latest = byId.get('latest') || { rows: [] };
+  settings = byId.get('settings') || { myAccounts: [{ id: 'cit' }, { id: 'marcus' }, { id: 'amex' }], backfillMonths: 12, snapshotsPerMonth: 2, aiModel: 'gpt-4o-mini' };
+  catalog = { banks: [], removedIds: [], ...(byId.get('catalog') || {}) };
+  obs = snap.docs.filter(x => x.id.startsWith('obs_')).map(x => x.data());
+  runs = snap.docs.filter(x => x.id.startsWith('run_')).map(x => x.data()).sort((a, b) => b.runId.localeCompare(a.runId)).slice(0, 12);
+  if (!latest.rows.length) $('#banner').innerHTML = `<div class="banner">No data yet. Run <code>node highyieldsavings.mjs</code> once; the first run also backfills 12 months of history.</div>`;
+}
+
+// ─────────── derived data ───────────
+const mineIds = () => (settings?.myAccounts || []).map(a => a.id);
+const rowById = id => latest.rows.find(r => r.id === id);
+function seriesFor(id) { return obs.filter(o => o.bankId === id && o.apy != null).sort((a, b) => a.date.localeCompare(b.date)); }
+function valueAt(id, dateStr) { let v = null; for (const o of seriesFor(id)) { if (o.date <= dateStr) v = o.apy; else break; } return v; }
+const monthsAgo = m => { const d = new Date(); d.setMonth(d.getMonth() - m); return d.toISOString().slice(0, 10); };
+function passesMinBal(r) { if (state.minbal === '') return true; return (r.minBalance ?? 0) <= +state.minbal; }
+
+// colour slots follow the entity: my accounts first (settings order), then banks you click, in click order
+function colorMap() {
+  const ids = [...mineIds(), ...state.picked.filter(id => !mineIds().includes(id))];
+  const m = {}; ids.forEach((id, i) => { if (i < 8) m[id] = css(`--s${i + 1}`); });
+  return m;
+}
+
+// ─────────── tiles ───────────
+function renderTiles() {
+  const rows = latest.rows.filter(r => r.apy != null && r.enabled !== false);
+  const avail = rows.filter(passesMinBal);
+  const best = [...avail].sort((a, b) => b.apy - a.apy)[0];
+  const mine = (settings?.myAccounts || []).map(a => ({ ...a, r: rowById(a.id) })).filter(a => a.r?.apy != null);
+  const myBest = [...mine].sort((a, b) => b.r.apy - a.r.apy)[0];
+  const ff = latest.fedFunds;
+  const tiles = [];
+  if (best) tiles.push(['Best APY now', fmtPct(best.apy), `${esc(best.bank)} · ${esc(best.product)}${best.minBalance ? ' · needs ' + fmtUsd(best.minBalance) : ''}`]);
+  if (myBest) {
+    const gap = best ? Math.round((best.apy - myBest.r.apy) * 100) : null;
+    tiles.push(['Your best APY', fmtPct(myBest.r.apy), `${esc(myBest.r.bank)}${gap != null ? ` · <span class="${gap > 0 ? 'down' : 'up'}">${gap > 0 ? gap + ' bp below best' : 'top of the list'}</span>` : ''}`]);
+  }
+  const withBal = mine.filter(a => +a.balance > 0);
+  if (withBal.length) {
+    const total = withBal.reduce((s, a) => s + +a.balance, 0);
+    const earn = withBal.reduce((s, a) => s + a.balance * a.r.apy / 100, 0);
+    tiles.push(['Your yearly interest', '$' + Math.round(earn).toLocaleString(), `on ${fmtUsd(total)} at a blended ${(earn / total * 100).toFixed(2)}%`]);
+    if (best) {
+      const extra = total * best.apy / 100 - earn;
+      tiles.push(['Extra per year at best rate', (extra > 0 ? '+$' : '$') + Math.round(extra).toLocaleString(), `if all ${fmtUsd(total)} earned ${fmtPct(best.apy)} (before taxes)`]);
+    }
+  }
+  if (myBest) {
+    const was = valueAt(myBest.id, monthsAgo(12));
+    if (was != null) { const ch = Math.round((myBest.r.apy - was) * 100); tiles.push([`${esc(myBest.r.bank)}, 12-month change`, `${ch > 0 ? '+' : ''}${ch} bp`, `${fmtPct(was)} → ${fmtPct(myBest.r.apy)}`]); }
+  }
+  if (ff) { const s = seriesFor('_fedfunds'); let since = ff.date; for (let i = s.length - 1; i >= 0 && s[i].apy === ff.apy; i--) since = s[i].date; tiles.push(['Fed funds target (upper)', fmtPct(ff.apy), `since ${since}`]); }
+  $('#tiles').innerHTML = tiles.map(([k, v, d]) => `<div class="tile"><div class="k">${k}</div><div class="v">${v}</div><div class="d">${d}</div></div>`).join('');
+}
+
+// ─────────── chart ───────────
+let chart;
+function visibleIds() {
+  const mine = mineIds();
+  const rows = latest.rows.filter(r => r.apy != null && r.enabled !== false && passesMinBal(r));
+  let ids;
+  if (state.show === 'mine') ids = [...mine];
+  else if (state.show === 'top') ids = [...new Set([...mine, ...[...rows].sort((a, b) => b.apy - a.apy).slice(0, 10).map(r => r.id)])];
+  else ids = [...new Set([...mine, ...rows.map(r => r.id)])];
+  return [...new Set([...ids, ...state.picked])];
+}
+function renderChart() {
+  const cmap = colorMap(), mine = mineIds();
+  const from = state.range ? monthsAgo(state.range) : '0000';
+  const todayStr = new Date().toISOString().slice(0, 10);
+  const mk = (id, label, color, width, extra = {}) => {
+    const pts = seriesFor(id);
+    const before = pts.filter(p => p.date < from).at(-1); // carry the last value into the window
+    const inside = pts.filter(p => p.date >= from);
+    const T = d => Date.parse(d + 'T12:00:00');
+    const data = [...(before ? [{ x: T(from), y: before.apy }] : []), ...inside.map(p => ({ x: T(p.date), y: p.apy, src: p.source }))];
+    if (data.length && data.at(-1).x < T(todayStr)) data.push({ x: T(todayStr), y: data.at(-1).y, carried: true });
+    return { label, data, borderColor: color, backgroundColor: color, borderWidth: width, stepped: 'before', pointRadius: 0, pointHoverRadius: 5, pointHitRadius: 8, _id: id, ...extra };
+  };
+  const ds = [];
+  const ids = visibleIds();
+  // gray context lines first (drawn underneath), then coloured
+  for (const id of ids.filter(i => !cmap[i])) { const r = rowById(id); if (r) ds.push(mk(id, `${r.bank} · ${r.product}`, css('--other'), 1.25, { order: 3 })); }
+  if (state.bench) ds.push(mk('_fedfunds', 'Fed funds (upper)', css('--bench'), 1.5, { borderDash: [5, 4], order: 2 }));
+  for (const id of ids.filter(i => cmap[i])) { const r = rowById(id); if (r) ds.push(mk(id, `${r.bank} · ${r.product}`, cmap[id], mine.includes(id) ? 2.75 : 2, { order: 1 })); }
+
+  // legend: coloured entities by name, grey lines summarised
+  const grey = ids.filter(i => !cmap[i] && rowById(i)).length;
+  $('#legend').innerHTML = ids.filter(i => cmap[i] && rowById(i)).map(i => `<span><i class="sw" style="background:${cmap[i]};height:${mine.includes(i) ? 4 : 3}px"></i>${esc(rowById(i).bank)}${mine.includes(i) ? ' <span class="muted small">(mine)</span>' : ''}</span>`).join('')
+    + (grey ? `<span><i class="sw" style="background:${css('--other')}"></i>${grey} other bank${grey > 1 ? 's' : ''}</span>` : '')
+    + (state.bench ? `<span><i class="sw dash"></i>Fed funds (upper)</span>` : '');
+
+  const allY = ds.flatMap(d => d.data.map(p => p.y));
+  const cfg = {
+    type: 'line', data: { datasets: ds },
+    options: {
+      responsive: true, maintainAspectRatio: false, animation: false, parsing: false, normalized: true,
+      interaction: { mode: 'nearest', intersect: false, axis: 'xy' },
+      scales: {
+        x: { type: 'time', min: state.range ? Date.parse(from + 'T00:00:00') : undefined, max: Date.parse(todayStr + 'T23:59:59'), time: { unit: state.range && state.range <= 6 ? 'week' : 'month', tooltipFormat: 'MMM d, yyyy' }, grid: { color: css('--grid') }, ticks: { color: css('--text-secondary') }, border: { color: css('--border') } },
+        y: { suggestedMin: Math.max(0, Math.floor(Math.min(...allY, 3) - 0.25)), suggestedMax: Math.ceil(Math.max(...allY, 4) + 0.1), grid: { color: css('--grid') }, ticks: { color: css('--text-secondary'), callback: v => v.toFixed(2) + '%' }, border: { display: false }, title: { display: true, text: 'APY', color: css('--text-secondary') } },
+      },
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          backgroundColor: css('--surface-1'), titleColor: css('--text-primary'), bodyColor: css('--text-primary'), borderColor: css('--border'), borderWidth: 1, padding: 10, boxPadding: 4, usePointStyle: true,
+          callbacks: {
+            label: c => ` ${c.dataset.label}: ${c.parsed.y.toFixed(2)}%`,
+            afterLabel: c => { const p = c.raw; return p.carried ? '  (last observed value)' : p.src ? `  source: ${p.src.replace('wayback:', 'archived ')}` : ''; },
+          },
+        },
+      },
+      onHover: (e, els) => { e.native.target.style.cursor = els.length ? 'pointer' : 'default'; },
+      onClick: (e, els) => { if (els.length) togglePick(chart.data.datasets[els[0].datasetIndex]._id); },
+    },
+  };
+  if (chart) chart.destroy();
+  chart = new Chart($('#chart'), cfg);
+}
+function togglePick(id) {
+  if (!id || id === '_fedfunds' || mineIds().includes(id)) return;
+  state.picked = state.picked.includes(id) ? state.picked.filter(x => x !== id) : [...state.picked, id];
+  saveView(); renderAll();
+}
+
+// ─────────── table ───────────
+const COLS = [
+  { k: 'mine', t: '', w: r => r._mine ? '★' : '' },
+  { k: 'bank', t: 'Bank', w: (r, c) => `${c ? `<span class="dot" style="background:${c}"></span>` : ''}${esc(r.bank)}<div class="muted small">${esc(r.product)}</div>` },
+  { k: 'apy', t: 'APY', n: 1, w: r => `<b>${fmtPct(r.apy)}</b>` },
+  { k: 'd3', t: 'Δ 3M', n: 1, w: r => delta(r.d3) },
+  { k: 'd12', t: 'Δ 12M', n: 1, w: r => delta(r.d12) },
+  { k: 'minBalance', t: 'Min for APY', n: 1, w: r => fmtUsd(r.minBalance) },
+  { k: 'maxBalance', t: 'Max balance', n: 1, w: r => r.maxBalance ? fmtUsd(r.maxBalance) : '–' },
+  { k: 'minOpen', t: 'Min to open', n: 1, w: r => fmtUsd(r.minOpen) },
+  { k: 'req', t: 'Tiers · requirements · notes', w: r => `<div class="note">${(r.tiers || []).length ? 'Tiers: ' + r.tiers.map(t => `${fmtPct(t.apy)} ${fmtUsd(t.from)}–${t.to ? fmtUsd(t.to) : '+'}`).join(', ') + '<br>' : ''}${esc(r.requirements || '')}${r.requirements && r.notes ? '<br>' : ''}${esc(r.notes || '')}</div>` },
+  { k: 'asOf', t: 'As of', w: r => `<span class="${r.stale ? 'stale' : ''}">${r.asOf || '–'}${r.stale ? ' (last good)' : ''}</span>${r.sourceUrl ? `<div class="small"><a href="${esc(r.sourceUrl)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${r.source === 'depositaccounts' ? 'DepositAccounts' : 'source'}</a>${r.url ? ` · <a href="${esc(r.url)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">bank</a>` : ''}</div>` : ''}` },
+];
+const delta = v => v == null ? '<span class="muted">–</span>' : v === 0 ? '0 bp' : `<span class="${v > 0 ? 'up' : 'down'}">${v > 0 ? '+' : ''}${v} bp</span>`;
+function renderTable() {
+  const mine = mineIds(), cmap = colorMap();
+  const d3 = monthsAgo(3), d12 = monthsAgo(12);
+  let rows = latest.rows.filter(r => r.enabled !== false).map(r => {
+    const a3 = valueAt(r.id, d3), a12 = valueAt(r.id, d12);
+    return { ...r, _mine: mine.includes(r.id), d3: r.apy != null && a3 != null ? Math.round((r.apy - a3) * 100) : null, d12: r.apy != null && a12 != null ? Math.round((r.apy - a12) * 100) : null };
+  });
+  const { k, dir } = state.sort;
+  rows.sort((a, b) => (b._mine - a._mine) || cmp(a[k === 'mine' ? '_mine' : k], b[k === 'mine' ? '_mine' : k]) * dir);
+  $('#tbl thead').innerHTML = '<tr>' + COLS.map(c => `<th class="${c.n ? 'n' : ''}" data-k="${c.k}">${c.t}${state.sort.k === c.k ? (dir > 0 ? ' ▲' : ' ▼') : ''}</th>`).join('') + '</tr>';
+  $('#tbl tbody').innerHTML = rows.map(r => `<tr data-id="${r.id}" class="${r._mine ? 'mine' : ''} ${passesMinBal(r) ? '' : 'dim'}">${COLS.map(c => `<td class="${c.n ? 'n' : ''}">${c.w(r, cmap[r.id])}</td>`).join('')}</tr>`).join('');
+}
+const cmp = (a, b) => (a == null) - (b == null) || (typeof a === 'string' ? a.localeCompare(b) : (a ?? 0) - (b ?? 0));
+$('#tbl').addEventListener('click', e => {
+  const th = e.target.closest('th');
+  if (th) { const k = th.dataset.k; state.sort = { k, dir: state.sort.k === k ? -state.sort.dir : (['bank', 'req', 'asOf'].includes(k) ? 1 : -1) }; saveView(); renderTable(); return; }
+  const tr = e.target.closest('tbody tr'); if (tr) togglePick(tr.dataset.id);
+});
+
+// ─────────── settings ───────────
+function renderSettings() {
+  const byId = Object.fromEntries(catalog.banks.map(b => [b.id, b]));
+  const label = id => byId[id] ? `${byId[id].bank} · ${byId[id].product}` : (rowById(id) ? `${rowById(id).bank} · ${rowById(id).product}` : id);
+  $('#myaccts').innerHTML = (settings.myAccounts || []).map((a, i) => `<div class="acct"><span class="name">${esc(label(a.id))} <span class="muted small">${fmtPct(rowById(a.id)?.apy)}</span></span>
+     <label class="small muted">Balance $<input type="number" min="0" step="100" data-i="${i}" class="bal" value="${a.balance ?? ''}" style="width:120px"></label>
+     <button class="btn" data-rm="${i}">Remove</button></div>`).join('') || '<div class="muted">None yet.</div>';
+  const have = new Set(mineIds());
+  const opts = (catalog.banks.length ? catalog.banks : latest.rows).filter(b => !have.has(b.id));
+  $('#addacct').innerHTML = opts.map(b => `<option value="${b.id}">${esc(b.bank)} · ${esc(b.product)}</option>`).join('');
+  $('#s-months').value = settings.backfillMonths ?? 12; $('#s-per').value = settings.snapshotsPerMonth ?? 2;
+  $('#s-ai').checked = !!settings.useAI; $('#s-aireq').checked = !!settings.aiRequirements; $('#s-model').value = settings.aiModel || 'gpt-4o-mini';
+  const f = (b, k, w) => `<input type="text" data-k="${k}" value="${esc(b[k] ?? '')}" ${w ? `style="min-width:${w}px"` : ''}>`;
+  $('#cat tbody').innerHTML = catalog.banks.map((b, i) => `<tr data-i="${i}"><td><input type="checkbox" data-k="enabled" ${b.enabled !== false ? 'checked' : ''}></td>
+    <td>${f(b, 'id')}</td><td>${f(b, 'bank', 130)}</td><td>${f(b, 'product', 130)}</td><td>${f({ ...b, da: b.daUrl || b.da }, 'da', 170)}</td><td>${f(b, 'daMatch')}</td><td>${f(b, 'url', 200)}</td><td>${f(b, 'notes', 260)}</td>
+    <td><button class="btn" data-del="${i}">✕</button></td></tr>`).join('') || '<tr><td colspan="9" class="muted">The catalog is created by the first script run.</td></tr>';
+}
+$('#myaccts').addEventListener('input', e => { if (e.target.classList.contains('bal')) settings.myAccounts[+e.target.dataset.i].balance = e.target.value === '' ? null : +e.target.value; });
+$('#myaccts').addEventListener('click', e => { if (e.target.dataset.rm != null) { settings.myAccounts.splice(+e.target.dataset.rm, 1); renderSettings(); } });
+$('#addacctbtn').onclick = () => { const id = $('#addacct').value; if (id) { settings.myAccounts.push({ id, balance: null }); renderSettings(); } };
+$('#cat').addEventListener('input', e => {
+  const tr = e.target.closest('tr[data-i]'); if (!tr) return; const b = catalog.banks[+tr.dataset.i]; const k = e.target.dataset.k;
+  if (k === 'enabled') b.enabled = e.target.checked;
+  else if (k === 'da') { const v = e.target.value.trim(); if (/^https?:/.test(v)) { b.daUrl = v; delete b.da; } else { b.da = v; delete b.daUrl; } }
+  else b[k] = e.target.value;
+});
+$('#cat').addEventListener('click', e => {
+  if (e.target.dataset.del == null) return; const b = catalog.banks[+e.target.dataset.del];
+  if (!confirm(`Remove ${b.bank} · ${b.product} from the catalog?`)) return;
+  catalog.removedIds = [...new Set([...(catalog.removedIds || []), b.id])]; catalog.banks.splice(+e.target.dataset.del, 1); renderSettings();
+});
+$('#addbank').onclick = () => { catalog.banks.push({ id: 'new' + (catalog.banks.length + 1), bank: '', product: 'Savings', da: '', daMatch: 'Savings', url: '', notes: '', enabled: true }); renderSettings(); };
+$('#save').onclick = async () => {
+  settings.backfillMonths = +$('#s-months').value || 12; settings.snapshotsPerMonth = +$('#s-per').value || 2;
+  settings.useAI = $('#s-ai').checked; settings.aiRequirements = $('#s-aireq').checked; settings.aiModel = $('#s-model').value.trim() || 'gpt-4o-mini';
+  const ids = catalog.banks.map(b => b.id); if (new Set(ids).size !== ids.length) { $('#savemsg').textContent = 'Each bank needs a unique id.'; return; }
+  if (DEMO || !F) { toast('Demo mode: nothing saved'); renderAll(); return; }
+  try {
+    const now = new Date().toISOString();
+    await F.setDoc(F.ref('settings'), { ...settings, kind: 'settings', updatedAt: now });
+    if (catalog.banks.length) await F.setDoc(F.ref('catalog'), { ...catalog, kind: 'catalog', updatedAt: now });
+    $('#savemsg').textContent = 'Saved ' + new Date().toLocaleTimeString(); toast('Settings saved'); renderAll();
+  } catch (e) { $('#savemsg').textContent = 'Save failed: ' + (e.code || e.message); }
+};
+
+// ─────────── debug ───────────
+function renderDebug() {
+  if (!runs.length) { $('#runs').innerHTML = '<span class="muted">No runs logged yet.</span>'; return; }
+  $('#runs').innerHTML = runs.map((r, i) => `<details ${i === 0 ? 'open' : ''}><summary><b>${r.startedAt?.replace('T', ' ').slice(0, 16)}</b> · ${r.ok}/${r.banks} banks · ${r.seconds}s${r.backfill ? ` · backfill ${r.histPoints} points` : ''}${r.useAI ? ' · AI' : ''}</summary>
+    <table><thead><tr><th>Bank</th><th class="n">APY</th><th>Source</th><th>Matched product</th><th>Problems / what the page showed</th><th>Backfill</th></tr></thead><tbody>
+    ${(r.results || []).map(x => `<tr><td class="${x.ok ? 'ok' : 'fail'}">${x.ok ? '✓' : '✗'} ${esc(x.id)}</td><td class="n">${fmtPct(x.apy)}</td><td>${esc(x.source || '')}</td><td>${esc(x.daProduct || '')}</td>
+      <td class="small">${esc((x.tried || []).join(' | '))}${x.resolvedDaUrl ? `<br>resolved → ${esc(x.resolvedDaUrl)}` : ''}${!x.ok && x.candidates?.length ? '<br>seen: ' + esc(x.candidates.join('; ')) : ''}</td><td class="small">${esc(x.backfill || '')}</td></tr>`).join('')}
+    </tbody></table></details>`).join('');
+}
+
+// ─────────── wiring ───────────
+function renderAll() {
+  const when = latest.updatedAt ? new Date(latest.updatedAt) : null;
+  $('#updated').textContent = when ? `Updated ${when.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })} · ${latest.rows.filter(r => r.apy != null).length} accounts` : '';
+  renderTiles(); renderChart(); renderTable(); renderSettings(); renderDebug();
+}
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('nav button').forEach(x => x.classList.toggle('on', x === b));
+  document.querySelectorAll('.tab').forEach(t => t.classList.toggle('on', t.id === 'tab-' + b.dataset.tab));
+});
+function seg(id, key, num) {
+  const el = $('#' + id);
+  el.querySelectorAll('button').forEach(b => { b.classList.toggle('on', String(state[key]) === b.dataset.v); b.onclick = () => { state[key] = num ? +b.dataset.v : b.dataset.v; el.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); saveView(); renderAll(); }; });
+}
+seg('range', 'range', true); seg('show', 'show');
+$('#minbal').value = state.minbal; $('#minbal').onchange = e => { state.minbal = e.target.value; saveView(); renderAll(); };
+$('#bench').checked = state.bench; $('#bench').onchange = e => { state.bench = e.target.checked; saveView(); renderChart(); };
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', renderAll);
+
+// ─────────── demo data (only when no Firebase config / ?demo) ───────────
+function demoData() {
+  const banks = [['cit', 'CIT Bank', 'Platinum Savings', 4.55, 5000, 'Top APY only on $5,000+.'], ['marcus', 'Marcus by Goldman Sachs', 'Online Savings', 4.4, 0, 'No minimum.'], ['amex', 'American Express', 'High Yield Savings', 4.25, 0, 'No ATM card.'],
+    ['ally', 'Ally Bank', 'Online Savings', 4.2, 0, ''], ['synchrony', 'Synchrony Bank', 'High Yield Savings', 4.6, 0, ''], ['bread', 'Bread Savings', 'High Yield Savings', 4.75, 0, '$100 to open.'], ['bask', 'Bask Bank', 'Interest Savings', 4.8, 0, ''],
+    ['sofi', 'SoFi Bank', 'Savings', 4.6, 0, 'Needs direct deposit.'], ['brio', 'BrioDirect', 'High-Yield Savings', 4.85, 5000, '$5,000 to open.'], ['bofa', 'Bank of America', 'Advantage Savings', 0.01, 0, 'Big-bank benchmark.']];
+  const start = new Date(); start.setMonth(start.getMonth() - 12);
+  const cuts = [[2.5, -0.25], [5, -0.15], [9, -0.25], [11, -0.1]]; // months after start, drop
+  obs = []; latest = { rows: [], updatedAt: new Date().toISOString(), fedFunds: null };
+  banks.forEach(([id, bank, product, apy, minBal, notes], k) => {
+    let v = apy; const pts = [];
+    for (let w = 0; w <= 52; w += (w < 48 ? 2 : 1)) {
+      const d = new Date(start); d.setDate(d.getDate() + w * 7);
+      for (const [m, drop] of cuts) if (Math.abs(w / 4.33 - m - (k % 3) * 0.3) < 0.25) v = Math.max(0.01, +(v + drop * (id === 'bofa' ? 0 : 1)).toFixed(2));
+      pts.push({ bankId: id, date: d.toISOString().slice(0, 10), apy: v, source: w < 48 ? 'wayback:depositaccounts' : 'depositaccounts' });
+    }
+    obs.push(...pts);
+    latest.rows.push({ id, bank, product, apy: v, asOf: pts.at(-1).date, minBalance: minBal, maxBalance: id === 'marcus' ? 1e6 : null, minOpen: id === 'bread' ? 100 : id === 'brio' ? 5000 : 0, tiers: id === 'cit' ? [{ apy: 0.25, from: 0, to: 5000 }] : [], notes, source: 'depositaccounts', sourceUrl: 'https://www.depositaccounts.com/', url: null, enabled: true });
+  });
+  let f = 4.5; for (let m = 0; m <= 12; m++) { const d = new Date(start); d.setMonth(d.getMonth() + m); if ([3, 6, 10].includes(m)) f -= 0.25; obs.push({ bankId: '_fedfunds', date: d.toISOString().slice(0, 10), apy: f }); }
+  latest.fedFunds = { date: obs.at(-1).date, apy: f };
+  settings = { myAccounts: [{ id: 'cit', balance: 60000 }, { id: 'marcus', balance: 25000 }, { id: 'amex', balance: 15000 }], backfillMonths: 12, snapshotsPerMonth: 2, aiModel: 'gpt-4o-mini' };
+  catalog = { banks: latest.rows.map(r => ({ id: r.id, bank: r.bank, product: r.product, da: r.id + '.html', daMatch: 'Savings', url: '', notes: r.notes, enabled: true })), removedIds: [] };
+  runs = [{ runId: 'demo', startedAt: new Date().toISOString(), seconds: 42, banks: 10, ok: 9, backfill: true, histPoints: 240, results: latest.rows.map((r, i) => ({ id: r.id, ok: i !== 9, apy: i !== 9 ? r.apy : null, source: 'depositaccounts', daProduct: r.product, tried: i === 9 ? ['DA no match for /Advantage Savings/ — saw: 0.01% Savings'] : [], backfill: 'depositaccounts: 24 snapshots, 23 parsed' })) }];
+}
+
+load().then(renderAll).catch(e => { console.error(e); $('#banner').innerHTML = `<div class="banner">Couldn't load from Firebase: ${esc(e.code || e.message)}. Check the config and Firestore rules.</div>`; renderAll(); });
+</script>
+</body>
+</html>
