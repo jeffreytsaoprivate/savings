@@ -86,6 +86,10 @@
   .muted { color: var(--text-secondary); } .small { font-size: 12px; }
   .ok { color: var(--good); } .fail { color: var(--bad); }
   details summary { cursor: pointer; padding: 6px 0; }
+  .emails { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .email-chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 4px 3px 10px; border-radius: 999px; border: 1px solid var(--border); font-size: 13px; }
+  .email-chip button { border: 0; background: none; cursor: pointer; color: var(--text-secondary); font-size: 13px; padding: 0 6px; border-radius: 999px; }
+  .email-chip button:hover { background: color-mix(in srgb, var(--bad) 12%, transparent); color: var(--bad); }
   .savebar { position: sticky; bottom: 0; display: flex; gap: 10px; align-items: center; padding: 10px 14px; background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; }
   .sdot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-muted); }
   .sdot.saving { background: var(--s4); } .sdot.saved { background: var(--good); } .sdot.error { background: var(--bad); }
@@ -136,8 +140,21 @@
       <div style="display:flex;gap:8px;margin-top:10px"><select id="addacct"></select><button class="btn" id="addacctbtn">Add account</button></div>
     </div>
     <div class="card">
+      <h3 style="margin:0 0 4px">Email after each run</h3>
+      <div class="small muted" style="margin-bottom:8px">The script emails a summary (your accounts, rate changes, top 10, anything that failed) after every run, through the same Gmail account as your other scripts (<code>../lib/email.js</code>).</div>
+      <label><input type="checkbox" id="s-email"> Send the email</label>
+      <div class="emails" id="emails"></div>
+      <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;align-items:center">
+        <input type="text" id="email-input" placeholder="add an address, then Enter (paste several, separated by commas)" style="width:min(420px,100%)">
+        <button class="btn" id="email-add">Add</button>
+        <span id="email-msg" class="small"></span>
+      </div>
+      <label class="small muted" style="display:block;margin-top:10px">Dashboard link in the email (optional) <input type="text" id="s-dashurl" placeholder="https://…/highyieldsavings/index.html" style="width:min(420px,100%)"></label>
+    </div>
+    <div class="card">
       <h3 style="margin:0 0 4px">Scraper options</h3>
       <div style="display:flex;gap:20px;flex-wrap:wrap;align-items:center">
+        <label title="For bank sites that fill in their rates with JavaScript (e.g. CIT, SoFi). Needs Playwright on the PC that runs the script: npm i playwright, then npx playwright install chromium"><input type="checkbox" id="s-render"> Render JavaScript pages (headless browser)</label>
         <label><input type="checkbox" id="s-autobf"> Build history automatically</label>
         <label>Backfill months <input type="number" id="s-months" min="1" max="36" style="width:70px"></label>
         <label>Snapshots per month <input type="number" id="s-per" min="1" max="4" style="width:60px"></label>
@@ -383,7 +400,9 @@ function renderSettings() {
   const have = new Set(mineIds());
   const opts = (catalog.banks.length ? catalog.banks : latest.rows).filter(b => !have.has(b.id));
   $('#addacct').innerHTML = opts.map(b => `<option value="${b.id}">${esc(b.bank)} · ${esc(b.product)}</option>`).join('');
-  $('#s-autobf').checked = settings.autoBackfill !== false; $('#s-months').value = settings.backfillMonths ?? 12; $('#s-per').value = settings.snapshotsPerMonth ?? 2;
+  renderEmails();
+  $('#s-email').checked = settings.emailEnabled !== false; $('#s-dashurl').value = settings.dashboardUrl || '';
+  $('#s-render').checked = settings.renderJs !== false; $('#s-autobf').checked = settings.autoBackfill !== false; $('#s-months').value = settings.backfillMonths ?? 12; $('#s-per').value = settings.snapshotsPerMonth ?? 2;
   $('#s-ai').checked = !!settings.useAI; $('#s-aireq').checked = !!settings.aiRequirements; $('#s-model').value = settings.aiModel || 'gpt-4o-mini';
   $('#s-sources').value = settings.defaultSources || '';
   const f = (b, k, w, ph = '') => `<input type="text" data-k="${k}" value="${esc(b[k] ?? '')}" ${w ? `style="min-width:${w}px"` : ''} placeholder="${esc(ph)}">`;
@@ -444,9 +463,10 @@ function chip(a, label, dupOf) {
   if (dupOf && !(a && !a.skipped)) return `<span class="chip idle" title="Points at the same page as &quot;${esc(srcName(dupOf))}&quot; earlier in this list, so it is skipped. You can remove it.">= ${esc(label)} <span class="muted">· same page as ${esc(srcName(dupOf))}</span></span>`;
   if (a?.skipped) return `<span class="chip idle" title="${esc(a.note || '')}">= ${esc(label)} <span class="muted">· duplicate</span></span>`;
   if (!a) return `<span class="chip idle" title="Not tried on the last run (an earlier source already gave the rate, or the source is new)">· ${esc(label)}</span>`;
-  const tip = [a.ok ? `Rate read: ${a.apy}%` : 'Failed', a.search ? 'Search: ' + (SEARCH_TXT[a.search] || a.search) : '', a.query ? 'Query: ' + a.query : '', a.url ? 'Page: ' + a.url : '', a.note && a.note !== 'ok' ? 'Detail: ' + a.note : ''].filter(Boolean).join('\n');
+  const tip = [a.ok ? `Rate read: ${a.apy}%` : 'Failed', a.search ? 'Search: ' + (SEARCH_TXT[a.search] || a.search) : '', a.query ? 'Query: ' + a.query : '', a.url ? 'Page: ' + a.url : '', a.note && a.note !== 'ok' ? 'Detail: ' + a.note : '', a.rendered ? 'Rendered with the headless browser' : '', a.renderNote ? 'Headless browser: ' + a.renderNote : ''].filter(Boolean).join('\n');
+  const jsTag = a.rendered ? ' <span class="muted" title="Rendered in a headless browser (the page builds its content with JavaScript)">· JS</span>' : '';
   const searchTag = a.search === 'found' ? ' <span class="muted">· found</span>' : a.search === 'not found' ? ' <span class="muted">· no page</span>' : a.search === 'failed' ? ' <span class="muted">· search failed</span>' : '';
-  return `<span class="chip ${a.ok ? 'ok' : 'fail'}" title="${esc(tip)}"><span class="ic">${a.ok ? '✓' : '✗'}</span>${esc(label)}${a.ok ? ` <b>${a.apy.toFixed(2)}%</b>` : ''}${searchTag}</span>`;
+  return `<span class="chip ${a.ok ? 'ok' : 'fail'}" title="${esc(tip)}"><span class="ic">${a.ok ? '✓' : '✗'}</span>${esc(label)}${a.ok ? ` <b>${a.apy.toFixed(2)}%</b>` : ''}${jsTag}${searchTag}</span>`;
 }
 function historyLine(b) {
   const h = rowById(b.id)?.history;
@@ -481,13 +501,39 @@ $('#cat').addEventListener('click', e => {
   catalog.removedIds = [...new Set([...(catalog.removedIds || []), b.id])]; catalog.banks.splice(+e.target.dataset.del, 1); renderSettings(); scheduleSave(200);
 });
 $('#addbank').onclick = () => { catalog.banks.push({ id: 'new' + (catalog.banks.length + 1), bank: '', product: 'Savings', da: '', daMatch: 'Savings', url: '', notes: '', sources: '', searchHint: '', urls: {}, enabled: true }); renderSettings(); scheduleSave(200); };
+// ─────────── email recipients ───────────
+const EMAIL_RE = /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/;
+function renderEmails() {
+  const list = settings.emailTo || [];
+  $('#emails').innerHTML = list.length ? list.map((e, i) => `<span class="email-chip">${esc(e)}<button title="Remove" data-rm-email="${i}">✕</button></span>`).join('')
+    : `<span class="small ${settings.emailEnabled === false ? 'muted' : 'fail'}">No recipients yet${settings.emailEnabled === false ? '' : ' — add your address so the script can email you (it falls back to EMAIL_TO in .env if this is empty)'}.</span>`;
+}
+function addEmails() {
+  const raw = $('#email-input').value.split(/[\s,;]+/).map(x => x.trim()).filter(Boolean);
+  if (!raw.length) return;
+  const good = raw.map(x => x.toLowerCase()).filter(x => EMAIL_RE.test(x)), bad = raw.filter(x => !EMAIL_RE.test(x));
+  const have = new Set(settings.emailTo || []);
+  const added = good.filter(x => !have.has(x));
+  settings.emailTo = [...(settings.emailTo || []), ...added];
+  $('#email-input').value = bad.join(', ');                       // keep anything invalid in the box to fix
+  $('#email-msg').className = 'small ' + (bad.length ? 'fail' : 'muted');
+  $('#email-msg').textContent = bad.length ? `Not a valid address: ${bad.join(', ')}` : added.length ? '' : 'Already on the list.';
+  renderEmails(); if (added.length) scheduleSave(200);
+}
+$('#email-add').onclick = addEmails;
+$('#email-input').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); addEmails(); } });
+$('#email-input').addEventListener('paste', () => setTimeout(() => { if (/[,;\s]/.test($('#email-input').value.trim())) addEmails(); }, 0));
+$('#email-input').addEventListener('blur', () => { if (EMAIL_RE.test($('#email-input').value.trim())) addEmails(); });   // don't lose a typed address
+$('#emails').addEventListener('click', e => { const i = e.target.dataset.rmEmail; if (i == null) return; settings.emailTo.splice(+i, 1); renderEmails(); scheduleSave(200); });
+
 // ─────────── autosave: every change on the Settings tab is saved ~1 s after you stop typing ───────────
 let saveTimer = null, saving = false, dirty = false;
 function setSaveState(state, msg) {
   $('#savedot').className = 'sdot ' + state; $('#savemsg').textContent = msg; $('#save').hidden = state !== 'error';
 }
 function collectOptions() {
-  settings.autoBackfill = $('#s-autobf').checked; settings.backfillMonths = +$('#s-months').value || 12; settings.snapshotsPerMonth = +$('#s-per').value || 2;
+  settings.emailEnabled = $('#s-email').checked; settings.dashboardUrl = $('#s-dashurl').value.trim();
+  settings.renderJs = $('#s-render').checked; settings.autoBackfill = $('#s-autobf').checked; settings.backfillMonths = +$('#s-months').value || 12; settings.snapshotsPerMonth = +$('#s-per').value || 2;
   settings.useAI = $('#s-ai').checked; settings.aiRequirements = $('#s-aireq').checked; settings.aiModel = $('#s-model').value.trim() || 'gpt-4o-mini';
   settings.defaultSources = $('#s-sources').value.trim() || DEFAULT_SOURCES;
 }
@@ -515,8 +561,8 @@ async function saveNow() {
 }
 $('#save').onclick = () => saveNow();
 // any edit on the Settings tab triggers a save
-$('#tab-settings').addEventListener('input', e => { if (e.target.matches('input, select, textarea') && e.target.id !== 'addacct') scheduleSave(e.target.type === 'checkbox' ? 200 : 900); });
-$('#tab-settings').addEventListener('change', e => { if (e.target.matches('input, select, textarea') && e.target.id !== 'addacct') scheduleSave(200); });
+$('#tab-settings').addEventListener('input', e => { if (e.target.matches('input, select, textarea') && e.target.id !== 'addacct' && e.target.id !== 'email-input') scheduleSave(e.target.type === 'checkbox' ? 200 : 900); });
+$('#tab-settings').addEventListener('change', e => { if (e.target.matches('input, select, textarea') && e.target.id !== 'addacct' && e.target.id !== 'email-input') scheduleSave(200); });
 // save before leaving / switching away, and warn if a save is still pending
 addEventListener('beforeunload', e => { if (dirty || saving) { saveNow(); e.preventDefault(); e.returnValue = ''; } });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && dirty) saveNow(); });
@@ -525,7 +571,7 @@ function refreshRatesView() { renderTiles(); renderChart(); renderTable(); }
 // ─────────── debug ───────────
 function renderDebug() {
   if (!runs.length) { $('#runs').innerHTML = '<span class="muted">No runs logged yet.</span>'; return; }
-  $('#runs').innerHTML = runs.map((r, i) => `<details ${i === 0 ? 'open' : ''}><summary><b>${r.startedAt?.replace('T', ' ').slice(0, 16)}</b> · ${r.ok}/${r.banks} banks · ${r.seconds}s${r.backfill ? ` · history for ${r.histBanks ?? ''} bank${r.histBanks === 1 ? '' : 's'}: ${r.histPoints} points` : ''}${r.useAI ? ' · AI' : ''}${r.pagesFetched != null ? ` · ${r.pagesFetched} pages fetched, ${r.pagesReused} reused` : ''}</summary>
+  $('#runs').innerHTML = runs.map((r, i) => `<details ${i === 0 ? 'open' : ''}><summary><b>${r.startedAt?.replace('T', ' ').slice(0, 16)}</b> · ${r.ok}/${r.banks} banks · ${r.seconds}s${r.backfill ? ` · history for ${r.histBanks ?? ''} bank${r.histBanks === 1 ? '' : 's'}: ${r.histPoints} points` : ''}${r.useAI ? ' · AI' : ''}${r.pagesFetched != null ? ` · ${r.pagesFetched} pages fetched, ${r.pagesReused} reused` : ''}${r.pagesRendered ? ` · ${r.pagesRendered} rendered (JS)` : ''}${r.email ? (r.email.sent ? ` · ✉ emailed ${r.email.to.length}` : r.email.error ? ' · <span class="fail">✉ email failed</span>' : ' · ✉ off') : ''}</summary>${r.email && !r.email.sent && r.email.error ? `<div class="small fail">Email not sent: ${esc(r.email.error)}</div>` : ''}${r.email?.sent ? `<div class="small muted">Emailed to ${esc(r.email.to.join(', '))}: “${esc(r.email.subject)}”</div>` : ''}${r.renderUnavailable ? `<div class="small fail">Headless browser unavailable: ${esc(r.renderUnavailable)}</div>` : ''}
     <table><thead><tr><th>Bank</th><th class="n">APY</th><th>Sources tried (hover for details)</th><th>Problems / what the page showed</th><th>Backfill</th></tr></thead><tbody>
     ${(r.results || []).map(x => `<tr><td class="${x.ok ? 'ok' : 'fail'}">${x.ok ? '✓' : '✗'} ${esc(x.id)}</td><td class="n">${fmtPct(x.apy)}</td>
       <td><span class="chips">${(x.attempts || []).map(a => chip(a, srcName(a.source))).join('') || esc(x.source || '')}</span>${x.daProduct ? `<div class="small muted">matched "${esc(x.daProduct)}"</div>` : ''}</td>
