@@ -118,7 +118,7 @@
       </div>
       <div class="legend" id="legend"></div>
       <div class="chartwrap"><canvas id="chart"></canvas></div>
-      <div class="small muted" style="margin-top:6px">Step lines: the rate holds until the next observation. Click a table row to highlight that bank. Past points come from archived page snapshots (≈2 per month), so short-lived changes can be missed.</div>
+      <div class="small muted" style="margin-top:6px">Lines show each account's standard APY (boost, bonus, referral and promo rates are listed in the table, not charted). Step lines: the rate holds until the next observation. Click a table row to highlight that bank. Past points come from archived page snapshots (≈2 per month), so short-lived changes can be missed.</div>
     </div>
     <div class="card">
       <div class="tablewrap"><table id="tbl"><thead></thead><tbody></tbody></table></div>
@@ -327,7 +327,7 @@ function togglePick(id) {
 const COLS = [
   { k: 'mine', t: '', w: r => r._mine ? '★' : '' },
   { k: 'bank', t: 'Bank', w: (r, c) => `${c ? `<span class="dot" style="background:${c}"></span>` : ''}${esc(r.bank)}<div class="muted small">${esc(r.product)}</div>` },
-  { k: 'apy', t: 'APY', n: 1, w: r => `<b>${fmtPct(r.apy)}</b>` },
+  { k: 'apy', t: 'APY', n: 1, w: r => `<b>${fmtPct(r.apy)}</b>${r.boostApy != null ? `<div class="small muted" title="${esc('Boost / promo rate — not used as the APY:\n' + (r.boostNote || ''))}">boost ${fmtPct(r.boostApy)}</div>` : ''}` },
   { k: 'd3', t: 'Δ 3M', n: 1, w: r => delta(r.d3) },
   { k: 'd12', t: 'Δ 12M', n: 1, w: r => delta(r.d12) },
   { k: 'minBalance', t: 'Min for APY', n: 1, w: r => fmtUsd(r.minBalance) },
