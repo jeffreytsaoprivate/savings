@@ -71,6 +71,18 @@
   .acct { display: flex; gap: 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--border); }
   .acct .name { flex: 1; }
   .cat input[type=text] { width: 100%; min-width: 90px; }
+  .cat tr.main td { border-bottom: 0; padding-bottom: 2px; }
+  .cat tr.detail td { padding-top: 2px; padding-bottom: 12px; }
+  .srcrow { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  .srcrow label { font-size: 12px; color: var(--text-secondary); display: inline-flex; gap: 6px; align-items: center; }
+  .chips { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .chip { display: inline-flex; gap: 5px; align-items: center; font-size: 12px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border); white-space: nowrap; cursor: help; }
+  .chip.ok { border-color: color-mix(in srgb, var(--good) 45%, transparent); background: color-mix(in srgb, var(--good) 10%, transparent); color: var(--text-primary); }
+  .chip.fail { border-color: color-mix(in srgb, var(--bad) 45%, transparent); background: color-mix(in srgb, var(--bad) 9%, transparent); color: var(--text-primary); }
+  .chip.idle { color: var(--text-muted); border-style: dashed; }
+  .chip b { font-weight: 600; } .chip .ic { font-weight: 700; }
+  .chip.ok .ic { color: var(--good); } .chip.fail .ic { color: var(--bad); }
+  .sites { display: grid; grid-template-columns: max-content minmax(240px, 1fr); gap: 4px 8px; margin-top: 6px; font-size: 12px; align-items: center; }
   .muted { color: var(--text-secondary); } .small { font-size: 12px; }
   .ok { color: var(--good); } .fail { color: var(--bad); }
   details summary { cursor: pointer; padding: 6px 0; }
@@ -128,12 +140,13 @@
         <label><input type="checkbox" id="s-ai"> Use OpenAI when a page can't be parsed</label>
         <label><input type="checkbox" id="s-aireq"> Use OpenAI to summarise requirements each run</label>
         <label>Model <input type="text" id="s-model" style="width:130px"></label>
+        <label style="flex-basis:100%">Default sources, in order <input type="text" id="s-sources" style="width:min(520px,100%)" placeholder="depositaccounts, bank, nerdwallet.com, bankrate.com"></label>
       </div>
     </div>
     <div class="card">
       <h3 style="margin:0 0 4px">Bank catalog</h3>
-      <div class="small muted" style="margin-bottom:8px">The weekly script reads this list. <b>DepositAccounts page</b> is the file name under depositaccounts.com/banks/ (or a full URL). <b>Product match</b> is a regex for the account name in that page's rate table. If DepositAccounts and the bank's page both fail, the script tries NerdWallet, then Bankrate; it finds those pages by web search and fills in the URLs, which you can correct here. Debug shows what each source returned.</div>
-      <div class="tablewrap"><table class="cat" id="cat"><thead><tr><th>On</th><th>id</th><th>Bank</th><th>Product</th><th>DepositAccounts page</th><th>Product match</th><th>Bank URL</th><th>NerdWallet URL</th><th>Bankrate URL</th><th>Notes / requirements</th><th></th></tr></thead><tbody></tbody></table></div>
+      <div class="small muted" style="margin-bottom:8px">The weekly script reads this list. <b>DepositAccounts page</b> is the file name under depositaccounts.com/banks/ (or a full URL). <b>Product match</b> is a regex for the account name in that page's rate table. <b>Sources</b> lists where to look, in order, stopping at the first that gives a rate: <code>depositaccounts</code>, <code>bank</code> (the bank URL), or any website such as <code>nerdwallet.com</code>, <code>bankrate.com</code>, <code>fool.com</code>, or an exact page such as <code>https://www.sofi.com/banking/high-yield-savings-account/</code> (read directly, no search). Leave it blank to use the default. For a website, the script searches for this bank's page there (adding the <b>search hint</b>) and remembers the page; you can paste or correct it. The chips show what happened on the last run: <span class="chip ok"><span class="ic">✓</span>rate read</span> <span class="chip fail"><span class="ic">✗</span>failed</span> <span class="chip idle">· not needed</span>. Hover a chip for details.</div>
+      <div class="tablewrap"><table class="cat" id="cat"><thead><tr><th>On</th><th>id</th><th>Bank</th><th>Product</th><th>DepositAccounts page</th><th>Product match</th><th>Bank URL</th><th>Notes / requirements</th><th></th></tr></thead><tbody></tbody></table></div>
       <button class="btn" id="addbank" style="margin-top:10px">Add bank</button>
     </div>
     <div style="display:flex;gap:10px"><button class="btn primary" id="save">Save settings</button><span id="savemsg" class="small muted" style="align-self:center"></span></div>
@@ -320,7 +333,7 @@ const COLS = [
   { k: 'maxBalance', t: 'Max balance', n: 1, w: r => r.maxBalance ? fmtUsd(r.maxBalance) : '–' },
   { k: 'minOpen', t: 'Min to open', n: 1, w: r => fmtUsd(r.minOpen) },
   { k: 'req', t: 'Tiers · requirements · notes', w: r => `<div class="note">${(r.tiers || []).length ? 'Tiers: ' + r.tiers.map(t => `${fmtPct(t.apy)} ${fmtUsd(t.from)}–${t.to ? fmtUsd(t.to) : '+'}`).join(', ') + '<br>' : ''}${esc(r.requirements || '')}${r.requirements && r.notes ? '<br>' : ''}${esc(r.notes || '')}</div>` },
-  { k: 'asOf', t: 'As of', w: r => `<span class="${r.stale ? 'stale' : ''}">${r.asOf || '–'}${r.stale ? ' (last good)' : ''}</span>${r.sourceUrl ? `<div class="small"><a href="${esc(r.sourceUrl)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${SRC[r.source] || 'source'}</a>${r.url ? ` · <a href="${esc(r.url)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">bank</a>` : ''}</div>` : ''}` },
+  { k: 'asOf', t: 'As of', w: r => `<span class="${r.stale ? 'stale' : ''}">${r.asOf || '–'}${r.stale ? ' (last good)' : ''}</span>${(r.attempts || []).some(a => !a.ok) ? `<div class="small muted" title="${esc(r.attempts.map(a => `${a.ok ? '✓' : '✗'} ${srcName(a.source)}${a.note && a.note !== 'ok' ? ': ' + a.note : ''}`).join('\n'))}">${r.attempts.filter(a => !a.ok).length} source${r.attempts.filter(a => !a.ok).length > 1 ? 's' : ''} failed first</div>` : ''}${r.sourceUrl ? `<div class="small"><a href="${esc(r.sourceUrl)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${SRC[r.source] || srcName(r.source || '') || 'source'}</a>${r.url ? ` · <a href="${esc(r.url)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">bank</a>` : ''}</div>` : ''}` },
 ];
 const SRC = { depositaccounts: 'DepositAccounts', bank: 'Bank site', 'bank+ai': 'Bank site (AI)', nerdwallet: 'NerdWallet', 'nerdwallet+ai': 'NerdWallet (AI)', bankrate: 'Bankrate', 'bankrate+ai': 'Bankrate (AI)' };
 const delta = v => v == null ? '<span class="muted">–</span>' : v === 0 ? '0 bp' : `<span class="${v > 0 ? 'up' : 'down'}">${v > 0 ? '+' : ''}${v} bp</span>`;
@@ -355,29 +368,78 @@ function renderSettings() {
   $('#addacct').innerHTML = opts.map(b => `<option value="${b.id}">${esc(b.bank)} · ${esc(b.product)}</option>`).join('');
   $('#s-months').value = settings.backfillMonths ?? 12; $('#s-per').value = settings.snapshotsPerMonth ?? 2;
   $('#s-ai').checked = !!settings.useAI; $('#s-aireq').checked = !!settings.aiRequirements; $('#s-model').value = settings.aiModel || 'gpt-4o-mini';
-  const f = (b, k, w) => `<input type="text" data-k="${k}" value="${esc(b[k] ?? '')}" ${w ? `style="min-width:${w}px"` : ''}>`;
-  $('#cat tbody').innerHTML = catalog.banks.map((b, i) => `<tr data-i="${i}"><td><input type="checkbox" data-k="enabled" ${b.enabled !== false ? 'checked' : ''}></td>
-    <td>${f(b, 'id')}</td><td>${f(b, 'bank', 130)}</td><td>${f(b, 'product', 130)}</td><td>${f({ ...b, da: b.daUrl || b.da }, 'da', 170)}</td><td>${f(b, 'daMatch')}</td><td>${f(b, 'url', 200)}</td><td>${f(b, 'nwUrl', 200)}</td><td>${f(b, 'brUrl', 200)}</td><td>${f(b, 'notes', 260)}</td>
-    <td><button class="btn" data-del="${i}">✕</button></td></tr>`).join('') || '<tr><td colspan="11" class="muted">The catalog is created by the first script run.</td></tr>';
+  $('#s-sources').value = settings.defaultSources || '';
+  const f = (b, k, w, ph = '') => `<input type="text" data-k="${k}" value="${esc(b[k] ?? '')}" ${w ? `style="min-width:${w}px"` : ''} placeholder="${esc(ph)}">`;
+  $('#cat tbody').innerHTML = catalog.banks.map((b, i) => {
+    const urls = urlsOf(b);
+    const sites = sourceList(b).filter(x => x !== 'depositaccounts' && x !== 'bank' && !/^https?:/i.test(x));
+    return `<tr class="main" data-i="${i}"><td><input type="checkbox" data-k="enabled" ${b.enabled !== false ? 'checked' : ''}></td>
+    <td>${f(b, 'id')}</td><td>${f(b, 'bank', 130)}</td><td>${f(b, 'product', 130)}</td><td>${f({ ...b, da: b.daUrl || b.da }, 'da', 170)}</td><td>${f(b, 'daMatch')}</td><td>${f(b, 'url', 200)}</td><td>${f(b, 'notes', 260)}</td>
+    <td><button class="btn" data-del="${i}">✕</button></td></tr>
+    <tr class="detail" data-i="${i}"><td></td><td colspan="8">
+      <div class="srcrow">
+        <label>Sources ${f(b, 'sources', 330, defaultSources())}</label>
+        <label>Search hint ${f(b, 'searchHint', 170, b.product || 'e.g. Platinum Savings')}</label>
+        <span class="chips">${statusChips(b)}</span>
+      </div>
+      ${sites.length ? `<div class="sites">${sites.map(d => `<span class="muted">${esc(d)} page</span><input type="text" data-site="${esc(d)}" value="${esc(urls[d] || '')}" placeholder="found by search on the next run">`).join('')}</div>` : ''}
+    </td></tr>`; }).join('') || '<tr><td colspan="9" class="muted">The catalog is created by the first script run.</td></tr>';
+}
+
+// ─────────── sources + last-run status (mirrors sourceList() in highyieldsavings.mjs) ───────────
+const DEFAULT_SOURCES = 'depositaccounts, bank, nerdwallet.com, bankrate.com';
+const defaultSources = () => (settings?.defaultSources || '').trim() || DEFAULT_SOURCES;
+function sourceList(b) {
+  const raw = (b.sources && String(b.sources).trim()) || defaultSources();
+  return [...new Set(raw.split(/[,;\s]+/).map(t => t.trim()).filter(Boolean).map(t => {
+    if (/^https?:\/\/[^/]+\/./i.test(t)) return t;
+    t = t.toLowerCase();
+    return /^(da|depositaccounts(\.com)?)$/.test(t) ? 'depositaccounts' : /^(bank|official)$/.test(t) ? 'bank'
+      : t.replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/.*$/, '').replace(/^(nerdwallet|bankrate|fool|cnbc|forbes|investopedia)$/, '$1.com');
+  }))];
+}
+const urlsOf = b => ({ ...(b.nwUrl ? { 'nerdwallet.com': b.nwUrl } : {}), ...(b.brUrl ? { 'bankrate.com': b.brUrl } : {}), ...(b.urls || {}) });
+const SRC_NAME = { depositaccounts: 'DepositAccounts', bank: 'Bank site', 'nerdwallet.com': 'NerdWallet', 'bankrate.com': 'Bankrate' };
+const srcName = s => SRC_NAME[s] || (/^https?:/i.test(s) ? (() => { try { const u = new URL(s); return u.hostname.replace(/^www\./, '') + (u.pathname.length > 1 ? u.pathname.replace(/\/$/, '').replace(/^(.{0,28}).*$/, '$1…').replace(/…$/, u.pathname.length > 29 ? '…' : '') : ''); } catch { return s; } })() : s);
+const SEARCH_TXT = { found: 'page found by web search', saved: 'saved page', manual: 'URL you set', 'not found': 'web search found no page', failed: 'web search failed' };
+function chip(a, label) {
+  if (!a) return `<span class="chip idle" title="Not tried on the last run (an earlier source already gave the rate, or the source is new)">· ${esc(label)}</span>`;
+  const tip = [a.ok ? `Rate read: ${a.apy}%` : 'Failed', a.search ? 'Search: ' + (SEARCH_TXT[a.search] || a.search) : '', a.query ? 'Query: ' + a.query : '', a.url ? 'Page: ' + a.url : '', a.note && a.note !== 'ok' ? 'Detail: ' + a.note : ''].filter(Boolean).join('\n');
+  const searchTag = a.search === 'found' ? ' <span class="muted">· found</span>' : a.search === 'not found' ? ' <span class="muted">· no page</span>' : a.search === 'failed' ? ' <span class="muted">· search failed</span>' : '';
+  return `<span class="chip ${a.ok ? 'ok' : 'fail'}" title="${esc(tip)}"><span class="ic">${a.ok ? '✓' : '✗'}</span>${esc(label)}${a.ok ? ` <b>${a.apy.toFixed(2)}%</b>` : ''}${searchTag}</span>`;
+}
+function statusChips(b, attempts) {
+  attempts ||= rowById(b.id)?.attempts || [];
+  const when = rowById(b.id)?.attemptsAt;
+  const list = sourceList(b);
+  const extra = attempts.filter(a => !list.includes(a.source)); // tried last run but since removed from the list
+  return (when ? `<span class="small muted">${when}:</span>` : attempts.length ? '' : '<span class="small muted">not run yet</span>')
+    + list.map(src => chip(attempts.find(a => a.source === src), srcName(src))).join('')
+    + extra.map(a => chip(a, srcName(a.source) + ' (removed)')).join('');
 }
 $('#myaccts').addEventListener('input', e => { if (e.target.classList.contains('bal')) settings.myAccounts[+e.target.dataset.i].balance = e.target.value === '' ? null : +e.target.value; });
 $('#myaccts').addEventListener('click', e => { if (e.target.dataset.rm != null) { settings.myAccounts.splice(+e.target.dataset.rm, 1); renderSettings(); } });
 $('#addacctbtn').onclick = () => { const id = $('#addacct').value; if (id) { settings.myAccounts.push({ id, balance: null }); renderSettings(); } };
 $('#cat').addEventListener('input', e => {
   const tr = e.target.closest('tr[data-i]'); if (!tr) return; const b = catalog.banks[+tr.dataset.i]; const k = e.target.dataset.k;
+  if (e.target.dataset.site) { const d = e.target.dataset.site, v = e.target.value.trim(); b.urls = urlsOf(b); delete b.nwUrl; delete b.brUrl; if (v) b.urls[d] = v; else delete b.urls[d]; return; }
   if (k === 'enabled') b.enabled = e.target.checked;
   else if (k === 'da') { const v = e.target.value.trim(); if (/^https?:/.test(v)) { b.daUrl = v; delete b.da; } else { b.da = v; delete b.daUrl; } }
   else b[k] = e.target.value;
 });
+// re-render a bank's chips/site fields when its sources list is edited
+$('#cat').addEventListener('change', e => { if (e.target.dataset.k === 'sources') renderSettings(); });
+$('#s-sources').addEventListener('change', e => { settings.defaultSources = e.target.value.trim(); renderSettings(); });
 $('#cat').addEventListener('click', e => {
   if (e.target.dataset.del == null) return; const b = catalog.banks[+e.target.dataset.del];
   if (!confirm(`Remove ${b.bank} · ${b.product} from the catalog?`)) return;
   catalog.removedIds = [...new Set([...(catalog.removedIds || []), b.id])]; catalog.banks.splice(+e.target.dataset.del, 1); renderSettings();
 });
-$('#addbank').onclick = () => { catalog.banks.push({ id: 'new' + (catalog.banks.length + 1), bank: '', product: 'Savings', da: '', daMatch: 'Savings', url: '', notes: '', enabled: true }); renderSettings(); };
+$('#addbank').onclick = () => { catalog.banks.push({ id: 'new' + (catalog.banks.length + 1), bank: '', product: 'Savings', da: '', daMatch: 'Savings', url: '', notes: '', sources: '', searchHint: '', urls: {}, enabled: true }); renderSettings(); };
 $('#save').onclick = async () => {
   settings.backfillMonths = +$('#s-months').value || 12; settings.snapshotsPerMonth = +$('#s-per').value || 2;
   settings.useAI = $('#s-ai').checked; settings.aiRequirements = $('#s-aireq').checked; settings.aiModel = $('#s-model').value.trim() || 'gpt-4o-mini';
+  settings.defaultSources = $('#s-sources').value.trim() || DEFAULT_SOURCES;
   const ids = catalog.banks.map(b => b.id); if (new Set(ids).size !== ids.length) { $('#savemsg').textContent = 'Each bank needs a unique id.'; return; }
   if (DEMO || !F) { toast('Demo mode: nothing saved'); renderAll(); return; }
   try {
@@ -392,8 +454,9 @@ $('#save').onclick = async () => {
 function renderDebug() {
   if (!runs.length) { $('#runs').innerHTML = '<span class="muted">No runs logged yet.</span>'; return; }
   $('#runs').innerHTML = runs.map((r, i) => `<details ${i === 0 ? 'open' : ''}><summary><b>${r.startedAt?.replace('T', ' ').slice(0, 16)}</b> · ${r.ok}/${r.banks} banks · ${r.seconds}s${r.backfill ? ` · backfill ${r.histPoints} points` : ''}${r.useAI ? ' · AI' : ''}</summary>
-    <table><thead><tr><th>Bank</th><th class="n">APY</th><th>Source</th><th>Matched product</th><th>Problems / what the page showed</th><th>Backfill</th></tr></thead><tbody>
-    ${(r.results || []).map(x => `<tr><td class="${x.ok ? 'ok' : 'fail'}">${x.ok ? '✓' : '✗'} ${esc(x.id)}</td><td class="n">${fmtPct(x.apy)}</td><td>${esc(x.source || '')}</td><td>${esc(x.daProduct || '')}</td>
+    <table><thead><tr><th>Bank</th><th class="n">APY</th><th>Sources tried (hover for details)</th><th>Problems / what the page showed</th><th>Backfill</th></tr></thead><tbody>
+    ${(r.results || []).map(x => `<tr><td class="${x.ok ? 'ok' : 'fail'}">${x.ok ? '✓' : '✗'} ${esc(x.id)}</td><td class="n">${fmtPct(x.apy)}</td>
+      <td><span class="chips">${(x.attempts || []).map(a => chip(a, srcName(a.source))).join('') || esc(x.source || '')}</span>${x.daProduct ? `<div class="small muted">matched "${esc(x.daProduct)}"</div>` : ''}</td>
       <td class="small">${esc((x.tried || []).join(' | '))}${x.resolvedDaUrl ? `<br>resolved → ${esc(x.resolvedDaUrl)}` : ''}${x.found ? '<br>found → ' + Object.values(x.found).map(esc).join(', ') : ''}${!x.ok && x.candidates?.length ? '<br>seen: ' + esc(x.candidates.join('; ')) : ''}</td><td class="small">${esc(x.backfill || '')}</td></tr>`).join('')}
     </tbody></table></details>`).join('');
 }
