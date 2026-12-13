@@ -86,6 +86,9 @@
   .muted { color: var(--text-secondary); } .small { font-size: 12px; }
   .ok { color: var(--good); } .fail { color: var(--bad); }
   details summary { cursor: pointer; padding: 6px 0; }
+  .savebar { position: sticky; bottom: 0; display: flex; gap: 10px; align-items: center; padding: 10px 14px; background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; }
+  .sdot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-muted); }
+  .sdot.saving { background: var(--s4); } .sdot.saved { background: var(--good); } .sdot.error { background: var(--bad); }
   .toast { position: fixed; bottom: 20px; right: 20px; background: var(--text-primary); color: var(--surface-1); padding: 10px 14px; border-radius: 8px; opacity: 0; transition: opacity .2s; }
   .toast.on { opacity: 1; }
   @media (max-width: 700px) { main, header { padding-left: 12px; padding-right: 12px; } .chartwrap { height: 320px; } }
@@ -146,11 +149,11 @@
     </div>
     <div class="card">
       <h3 style="margin:0 0 4px">Bank catalog</h3>
-      <div class="small muted" style="margin-bottom:8px">The weekly script reads this list. <b>DepositAccounts page</b> is the file name under depositaccounts.com/banks/ (or a full URL). <b>Product match</b> is a regex for the account name in that page's rate table. <b>Sources</b> lists where to look, in order, stopping at the first that gives a rate: <code>depositaccounts</code>, <code>bank</code> (the bank URL), or any website such as <code>nerdwallet.com</code>, <code>bankrate.com</code>, <code>fool.com</code>, or an exact page such as <code>https://www.sofi.com/banking/high-yield-savings-account/</code> (read directly, no search). Leave it blank to use the default. For a website, the script searches for this bank's page there (adding the <b>search hint</b>) and remembers the page; you can paste or correct it. The chips show what happened on the last run: <span class="chip ok"><span class="ic">✓</span>rate read</span> <span class="chip fail"><span class="ic">✗</span>failed</span> <span class="chip idle">· not needed</span>. Hover a chip for details.</div>
+      <div class="small muted" style="margin-bottom:8px">The weekly script reads this list. <b>DepositAccounts page</b> is the file name under depositaccounts.com/banks/ (or a full URL). <b>Product match</b> is a regex for the account name in that page's rate table. <b>Sources</b> lists where to look, in order, stopping at the first that gives a rate: <code>depositaccounts</code>, <code>bank</code> (the bank URL), or any website such as <code>nerdwallet.com</code>, <code>bankrate.com</code>, <code>fool.com</code>, or an exact page such as <code>https://www.sofi.com/banking/high-yield-savings-account/</code> (read directly, no search). Leave it blank to use the default. For a website, the script searches for this bank's page there (adding the <b>search hint</b>) and remembers the page; you can paste or correct it. The chips show what happened on the last run: <span class="chip ok"><span class="ic">✓</span>rate read</span> <span class="chip fail"><span class="ic">✗</span>failed</span> <span class="chip idle">· not needed</span> <span class="chip idle">= same page as an earlier source</span>. Hover a chip for details.</div>
       <div class="tablewrap"><table class="cat" id="cat"><thead><tr><th>On</th><th>id</th><th>Bank</th><th>Product</th><th>DepositAccounts page</th><th>Product match</th><th>Bank URL</th><th>Notes / requirements</th><th></th></tr></thead><tbody></tbody></table></div>
       <button class="btn" id="addbank" style="margin-top:10px">Add bank</button>
     </div>
-    <div style="display:flex;gap:10px"><button class="btn primary" id="save">Save settings</button><span id="savemsg" class="small muted" style="align-self:center"></span></div>
+    <div class="savebar"><span id="savedot" class="sdot"></span><span id="savemsg" class="small muted">Changes save automatically.</span><button class="btn" id="save" hidden>Retry</button></div>
   </section>
 
   <section class="tab" id="tab-debug">
@@ -396,7 +399,7 @@ function renderSettings() {
         <label>Search hint ${f(b, 'searchHint', 170, b.product || 'e.g. Platinum Savings')}</label>
         <span class="chips">${statusChips(b)}</span>
       </div>
-      <div class="small" style="margin-top:4px">${historyLine(b)}</div>
+      <div class="small" style="margin-top:4px">${historyLine(b)}${(sw => sw.length ? `<span class="muted"> · same page as ${sw.map(esc).join(', ')} — read once per run</span>` : '')(sharedWith(b))}</div>
       ${sites.length ? `<div class="sites">${sites.map(d => `<span class="muted">${esc(d)} page</span><input type="text" data-site="${esc(d)}" value="${esc(urls[d] || '')}" placeholder="found by search on the next run">`).join('')}</div>` : ''}
     </td></tr>`; }).join('') || '<tr><td colspan="9" class="muted">The catalog is created by the first script run.</td></tr>';
 }
@@ -417,7 +420,29 @@ const urlsOf = b => ({ ...(b.nwUrl ? { 'nerdwallet.com': b.nwUrl } : {}), ...(b.
 const SRC_NAME = { depositaccounts: 'DepositAccounts', bank: 'Bank site', 'nerdwallet.com': 'NerdWallet', 'bankrate.com': 'Bankrate' };
 const srcName = s => SRC_NAME[s] || (/^https?:/i.test(s) ? (() => { try { const u = new URL(s); return u.hostname.replace(/^www\./, '') + (u.pathname.length > 1 ? u.pathname.replace(/\/$/, '').replace(/^(.{0,28}).*$/, '$1…').replace(/…$/, u.pathname.length > 29 ? '…' : '') : ''); } catch { return s; } })() : s);
 const SEARCH_TXT = { found: 'page found by web search', saved: 'saved page', manual: 'URL you set', 'not found': 'web search found no page', failed: 'web search failed' };
-function chip(a, label) {
+const DA_BASE = 'https://www.depositaccounts.com/banks/';
+function normUrl(u) { try { const x = new URL(u); return (x.hostname.replace(/^www\./, '') + x.pathname.replace(/\/+$/, '')).toLowerCase(); } catch { return String(u || '').toLowerCase(); } }
+/** the page each source of a bank points at (null = unknown until searched) */
+function sourceUrl(b, src) {
+  if (src === 'depositaccounts') return b.daUrl || (b.da ? (/^https?:/.test(b.da) ? b.da : DA_BASE + b.da) : null);
+  if (src === 'bank') return b.url || null;
+  if (/^https?:/i.test(src)) return src;
+  return urlsOf(b)[src] || null;
+}
+/** sources in this bank's list that point at a page an earlier source already covers */
+function dupSources(b) {
+  const seen = new Map(), dups = new Map();
+  for (const src of sourceList(b)) { const u = sourceUrl(b, src); if (!u) continue; const k = normUrl(u); if (seen.has(k)) dups.set(src, seen.get(k)); else seen.set(k, src); }
+  return dups;
+}
+/** other banks reading the same page as this bank's working page */
+function sharedWith(b) {
+  const mine = rowById(b.id)?.sourceUrl; if (!mine) return [];
+  return latest.rows.filter(r => r.id !== b.id && r.sourceUrl && normUrl(r.sourceUrl) === normUrl(mine)).map(r => r.bank + ' · ' + r.product);
+}
+function chip(a, label, dupOf) {
+  if (dupOf && !(a && !a.skipped)) return `<span class="chip idle" title="Points at the same page as &quot;${esc(srcName(dupOf))}&quot; earlier in this list, so it is skipped. You can remove it.">= ${esc(label)} <span class="muted">· same page as ${esc(srcName(dupOf))}</span></span>`;
+  if (a?.skipped) return `<span class="chip idle" title="${esc(a.note || '')}">= ${esc(label)} <span class="muted">· duplicate</span></span>`;
   if (!a) return `<span class="chip idle" title="Not tried on the last run (an earlier source already gave the rate, or the source is new)">· ${esc(label)}</span>`;
   const tip = [a.ok ? `Rate read: ${a.apy}%` : 'Failed', a.search ? 'Search: ' + (SEARCH_TXT[a.search] || a.search) : '', a.query ? 'Query: ' + a.query : '', a.url ? 'Page: ' + a.url : '', a.note && a.note !== 'ok' ? 'Detail: ' + a.note : ''].filter(Boolean).join('\n');
   const searchTag = a.search === 'found' ? ' <span class="muted">· found</span>' : a.search === 'not found' ? ' <span class="muted">· no page</span>' : a.search === 'failed' ? ' <span class="muted">· search failed</span>' : '';
@@ -434,12 +459,12 @@ function statusChips(b, attempts) {
   const list = sourceList(b);
   const extra = attempts.filter(a => !list.includes(a.source)); // tried last run but since removed from the list
   return (when ? `<span class="small muted">${when}:</span>` : attempts.length ? '' : '<span class="small muted">not run yet</span>')
-    + list.map(src => chip(attempts.find(a => a.source === src), srcName(src))).join('')
+    + (dups => list.map(src => chip(attempts.find(a => a.source === src), srcName(src), dups.get(src))).join(''))(dupSources(b))
     + extra.map(a => chip(a, srcName(a.source) + ' (removed)')).join('');
 }
 $('#myaccts').addEventListener('input', e => { if (e.target.classList.contains('bal')) settings.myAccounts[+e.target.dataset.i].balance = e.target.value === '' ? null : +e.target.value; });
-$('#myaccts').addEventListener('click', e => { if (e.target.dataset.rm != null) { settings.myAccounts.splice(+e.target.dataset.rm, 1); renderSettings(); } });
-$('#addacctbtn').onclick = () => { const id = $('#addacct').value; if (id) { settings.myAccounts.push({ id, balance: null }); renderSettings(); } };
+$('#myaccts').addEventListener('click', e => { if (e.target.dataset.rm != null) { settings.myAccounts.splice(+e.target.dataset.rm, 1); renderSettings(); scheduleSave(200); } });
+$('#addacctbtn').onclick = () => { const id = $('#addacct').value; if (id) { settings.myAccounts.push({ id, balance: null }); renderSettings(); scheduleSave(200); } };
 $('#cat').addEventListener('input', e => {
   const tr = e.target.closest('tr[data-i]'); if (!tr) return; const b = catalog.banks[+tr.dataset.i]; const k = e.target.dataset.k;
   if (e.target.dataset.site) { const d = e.target.dataset.site, v = e.target.value.trim(); b.urls = urlsOf(b); delete b.nwUrl; delete b.brUrl; if (v) b.urls[d] = v; else delete b.urls[d]; return; }
@@ -453,27 +478,54 @@ $('#s-sources').addEventListener('change', e => { settings.defaultSources = e.ta
 $('#cat').addEventListener('click', e => {
   if (e.target.dataset.del == null) return; const b = catalog.banks[+e.target.dataset.del];
   if (!confirm(`Remove ${b.bank} · ${b.product} from the catalog?`)) return;
-  catalog.removedIds = [...new Set([...(catalog.removedIds || []), b.id])]; catalog.banks.splice(+e.target.dataset.del, 1); renderSettings();
+  catalog.removedIds = [...new Set([...(catalog.removedIds || []), b.id])]; catalog.banks.splice(+e.target.dataset.del, 1); renderSettings(); scheduleSave(200);
 });
-$('#addbank').onclick = () => { catalog.banks.push({ id: 'new' + (catalog.banks.length + 1), bank: '', product: 'Savings', da: '', daMatch: 'Savings', url: '', notes: '', sources: '', searchHint: '', urls: {}, enabled: true }); renderSettings(); };
-$('#save').onclick = async () => {
+$('#addbank').onclick = () => { catalog.banks.push({ id: 'new' + (catalog.banks.length + 1), bank: '', product: 'Savings', da: '', daMatch: 'Savings', url: '', notes: '', sources: '', searchHint: '', urls: {}, enabled: true }); renderSettings(); scheduleSave(200); };
+// ─────────── autosave: every change on the Settings tab is saved ~1 s after you stop typing ───────────
+let saveTimer = null, saving = false, dirty = false;
+function setSaveState(state, msg) {
+  $('#savedot').className = 'sdot ' + state; $('#savemsg').textContent = msg; $('#save').hidden = state !== 'error';
+}
+function collectOptions() {
   settings.autoBackfill = $('#s-autobf').checked; settings.backfillMonths = +$('#s-months').value || 12; settings.snapshotsPerMonth = +$('#s-per').value || 2;
   settings.useAI = $('#s-ai').checked; settings.aiRequirements = $('#s-aireq').checked; settings.aiModel = $('#s-model').value.trim() || 'gpt-4o-mini';
   settings.defaultSources = $('#s-sources').value.trim() || DEFAULT_SOURCES;
-  const ids = catalog.banks.map(b => b.id); if (new Set(ids).size !== ids.length) { $('#savemsg').textContent = 'Each bank needs a unique id.'; return; }
-  if (DEMO || !F) { toast('Demo mode: nothing saved'); renderAll(); return; }
+}
+function scheduleSave(delay = 900) {
+  dirty = true; setSaveState('saving', 'Unsaved changes…');
+  clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, delay);
+}
+async function saveNow() {
+  clearTimeout(saveTimer);
+  if (saving) { saveTimer = setTimeout(saveNow, 400); return; }       // one save at a time; the latest state wins
+  collectOptions();
+  const ids = catalog.banks.map(b => b.id.trim());
+  const dupId = ids.find((id, i) => ids.indexOf(id) !== i);
+  if (ids.some(id => !id) || dupId) { setSaveState('error', dupId ? `Not saved: two banks have the id "${dupId}". Give each bank a unique id.` : 'Not saved: every bank needs an id.'); return; }
+  if (DEMO || !F) { dirty = false; setSaveState('', 'Demo mode: changes are not saved.'); refreshRatesView(); return; }
+  saving = true; dirty = false; setSaveState('saving', 'Saving…');
   try {
     const now = new Date().toISOString();
     await F.setDoc(F.ref('settings'), { ...settings, kind: 'settings', updatedAt: now });
     if (catalog.banks.length) await F.setDoc(F.ref('catalog'), { ...catalog, kind: 'catalog', updatedAt: now });
-    $('#savemsg').textContent = 'Saved ' + new Date().toLocaleTimeString(); toast('Settings saved'); renderAll();
-  } catch (e) { $('#savemsg').textContent = 'Save failed: ' + (e.code || e.message); }
-};
+    if (!dirty) setSaveState('saved', 'All changes saved · ' + new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }));
+    refreshRatesView();     // update tiles/chart/table, but don't re-draw the form you're typing in
+  } catch (e) { dirty = true; setSaveState('error', 'Save failed: ' + (e.code || e.message) + ' — your changes are still here.'); }
+  finally { saving = false; }
+}
+$('#save').onclick = () => saveNow();
+// any edit on the Settings tab triggers a save
+$('#tab-settings').addEventListener('input', e => { if (e.target.matches('input, select, textarea') && e.target.id !== 'addacct') scheduleSave(e.target.type === 'checkbox' ? 200 : 900); });
+$('#tab-settings').addEventListener('change', e => { if (e.target.matches('input, select, textarea') && e.target.id !== 'addacct') scheduleSave(200); });
+// save before leaving / switching away, and warn if a save is still pending
+addEventListener('beforeunload', e => { if (dirty || saving) { saveNow(); e.preventDefault(); e.returnValue = ''; } });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && dirty) saveNow(); });
+function refreshRatesView() { renderTiles(); renderChart(); renderTable(); }
 
 // ─────────── debug ───────────
 function renderDebug() {
   if (!runs.length) { $('#runs').innerHTML = '<span class="muted">No runs logged yet.</span>'; return; }
-  $('#runs').innerHTML = runs.map((r, i) => `<details ${i === 0 ? 'open' : ''}><summary><b>${r.startedAt?.replace('T', ' ').slice(0, 16)}</b> · ${r.ok}/${r.banks} banks · ${r.seconds}s${r.backfill ? ` · history for ${r.histBanks ?? ''} bank${r.histBanks === 1 ? '' : 's'}: ${r.histPoints} points` : ''}${r.useAI ? ' · AI' : ''}</summary>
+  $('#runs').innerHTML = runs.map((r, i) => `<details ${i === 0 ? 'open' : ''}><summary><b>${r.startedAt?.replace('T', ' ').slice(0, 16)}</b> · ${r.ok}/${r.banks} banks · ${r.seconds}s${r.backfill ? ` · history for ${r.histBanks ?? ''} bank${r.histBanks === 1 ? '' : 's'}: ${r.histPoints} points` : ''}${r.useAI ? ' · AI' : ''}${r.pagesFetched != null ? ` · ${r.pagesFetched} pages fetched, ${r.pagesReused} reused` : ''}</summary>
     <table><thead><tr><th>Bank</th><th class="n">APY</th><th>Sources tried (hover for details)</th><th>Problems / what the page showed</th><th>Backfill</th></tr></thead><tbody>
     ${(r.results || []).map(x => `<tr><td class="${x.ok ? 'ok' : 'fail'}">${x.ok ? '✓' : '✗'} ${esc(x.id)}</td><td class="n">${fmtPct(x.apy)}</td>
       <td><span class="chips">${(x.attempts || []).map(a => chip(a, srcName(a.source))).join('') || esc(x.source || '')}</span>${x.daProduct ? `<div class="small muted">matched "${esc(x.daProduct)}"</div>` : ''}</td>
