@@ -406,6 +406,8 @@ function renderSettings() {
   $('#s-ai').checked = !!settings.useAI; $('#s-aireq').checked = !!settings.aiRequirements; $('#s-model').value = settings.aiModel || 'gpt-4o-mini';
   $('#s-sources').value = settings.defaultSources || '';
   const f = (b, k, w, ph = '') => `<input type="text" data-k="${k}" value="${esc(b[k] ?? '')}" ${w ? `style="min-width:${w}px"` : ''} placeholder="${esc(ph)}">`;
+  // bank list sorted by bank name, then product (new, unnamed banks sit at the top until named)
+  catalog.banks.sort((a, b) => (a.bank || '').localeCompare(b.bank || '', undefined, { sensitivity: 'base' }) || (a.product || '').localeCompare(b.product || '', undefined, { sensitivity: 'base' }));
   $('#cat tbody').innerHTML = catalog.banks.map((b, i) => {
     const urls = urlsOf(b);
     const sites = sourceList(b).filter(x => x !== 'depositaccounts' && x !== 'bank' && !/^https?:/i.test(x));
@@ -493,7 +495,7 @@ $('#cat').addEventListener('input', e => {
   else b[k] = e.target.value;
 });
 // re-render a bank's chips/site fields when its sources list is edited
-$('#cat').addEventListener('change', e => { if (e.target.dataset.k === 'sources') renderSettings(); });
+$('#cat').addEventListener('change', e => { if (['sources', 'bank', 'product'].includes(e.target.dataset.k)) renderSettings(); });
 $('#s-sources').addEventListener('change', e => { settings.defaultSources = e.target.value.trim(); renderSettings(); });
 $('#cat').addEventListener('click', e => {
   if (e.target.dataset.del == null) return; const b = catalog.banks[+e.target.dataset.del];
