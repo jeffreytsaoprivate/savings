@@ -500,7 +500,7 @@ $('#s-sources').addEventListener('change', e => { settings.defaultSources = e.ta
 $('#cat').addEventListener('click', e => {
   if (e.target.dataset.del == null) return; const b = catalog.banks[+e.target.dataset.del];
   if (!confirm(`Remove ${b.bank} · ${b.product} from the catalog?`)) return;
-  catalog.removedIds = [...new Set([...(catalog.removedIds || []), b.id])]; catalog.banks.splice(+e.target.dataset.del, 1); renderSettings(); scheduleSave(200);
+  catalog.banks.splice(+e.target.dataset.del, 1); renderSettings(); scheduleSave(200);
 });
 $('#addbank').onclick = () => { catalog.banks.push({ id: 'new' + (catalog.banks.length + 1), bank: '', product: 'Savings', da: '', daMatch: 'Savings', url: '', notes: '', sources: '', searchHint: '', urls: {}, enabled: true }); renderSettings(); scheduleSave(200); };
 // ─────────── email recipients ───────────
