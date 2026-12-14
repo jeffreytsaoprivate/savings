@@ -149,13 +149,14 @@
         <button class="btn" id="email-add">Add</button>
         <span id="email-msg" class="small"></span>
       </div>
-      <label class="small muted" style="display:block;margin-top:10px">Dashboard link in the email (optional) <input type="text" id="s-dashurl" placeholder="https://…/highyieldsavings/index.html" style="width:min(420px,100%)"></label>
+      <label class="small muted" style="display:block;margin-top:10px">Dashboard link in the email <input type="text" id="s-dashurl" placeholder="https://jeffreytsaoprivate.github.io/savings/ (used when blank)" style="width:min(420px,100%)"></label>
     </div>
     <div class="card">
       <h3 style="margin:0 0 4px">Scraper options</h3>
       <div style="display:flex;gap:20px;flex-wrap:wrap;align-items:center">
         <label title="For bank sites that fill in their rates with JavaScript (e.g. CIT, SoFi). Needs Playwright on the PC that runs the script: npm i playwright, then npx playwright install chromium"><input type="checkbox" id="s-render"> Render JavaScript pages (headless browser)</label>
         <label><input type="checkbox" id="s-autobf"> Build history automatically</label>
+        <label style="flex-basis:100%" title="Deletes every saved rate point (archived history and weekly points) at the start of the next run, then downloads the history again. Same as running the script with --clear-history. Unticks itself once done."><input type="checkbox" id="s-clearhist"> <b>Delete saved rates on the next run</b> and download history fresh <span class="muted small">(unticks itself when done; the chart will be empty until then)</span></label>
         <label>Backfill months <input type="number" id="s-months" min="1" max="36" style="width:70px"></label>
         <label>Snapshots per month <input type="number" id="s-per" min="1" max="4" style="width:60px"></label>
         <label><input type="checkbox" id="s-ai"> Use OpenAI when a page can't be parsed</label>
@@ -402,7 +403,7 @@ function renderSettings() {
   $('#addacct').innerHTML = opts.map(b => `<option value="${b.id}">${esc(b.bank)} · ${esc(b.product)}</option>`).join('');
   renderEmails();
   $('#s-email').checked = settings.emailEnabled !== false; $('#s-dashurl').value = settings.dashboardUrl || '';
-  $('#s-render').checked = settings.renderJs !== false; $('#s-autobf').checked = settings.autoBackfill !== false; $('#s-months').value = settings.backfillMonths ?? 12; $('#s-per').value = settings.snapshotsPerMonth ?? 2;
+  $('#s-render').checked = settings.renderJs !== false; $('#s-autobf').checked = settings.autoBackfill !== false; $('#s-clearhist').checked = settings.clearHistoryNextRun === true; $('#s-months').value = settings.backfillMonths ?? 12; $('#s-per').value = settings.snapshotsPerMonth ?? 2;
   $('#s-ai').checked = !!settings.useAI; $('#s-aireq').checked = !!settings.aiRequirements; $('#s-model').value = settings.aiModel || 'gpt-4o-mini';
   $('#s-sources').value = settings.defaultSources || '';
   const f = (b, k, w, ph = '') => `<input type="text" data-k="${k}" value="${esc(b[k] ?? '')}" ${w ? `style="min-width:${w}px"` : ''} placeholder="${esc(ph)}">`;
@@ -523,6 +524,9 @@ function addEmails() {
   renderEmails(); if (added.length) scheduleSave(200);
 }
 $('#email-add').onclick = addEmails;
+$('#s-clearhist').addEventListener('click', e => {
+  if (e.target.checked && !confirm('Delete all saved rates (history and weekly points) at the start of the next script run, and download the history again?')) e.preventDefault();
+});
 $('#email-input').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); addEmails(); } });
 $('#email-input').addEventListener('paste', () => setTimeout(() => { if (/[,;\s]/.test($('#email-input').value.trim())) addEmails(); }, 0));
 $('#email-input').addEventListener('blur', () => { if (EMAIL_RE.test($('#email-input').value.trim())) addEmails(); });   // don't lose a typed address
@@ -535,7 +539,7 @@ function setSaveState(state, msg) {
 }
 function collectOptions() {
   settings.emailEnabled = $('#s-email').checked; settings.dashboardUrl = $('#s-dashurl').value.trim();
-  settings.renderJs = $('#s-render').checked; settings.autoBackfill = $('#s-autobf').checked; settings.backfillMonths = +$('#s-months').value || 12; settings.snapshotsPerMonth = +$('#s-per').value || 2;
+  settings.renderJs = $('#s-render').checked; settings.autoBackfill = $('#s-autobf').checked; settings.clearHistoryNextRun = $('#s-clearhist').checked; settings.backfillMonths = +$('#s-months').value || 12; settings.snapshotsPerMonth = +$('#s-per').value || 2;
   settings.useAI = $('#s-ai').checked; settings.aiRequirements = $('#s-aireq').checked; settings.aiModel = $('#s-model').value.trim() || 'gpt-4o-mini';
   settings.defaultSources = $('#s-sources').value.trim() || DEFAULT_SOURCES;
 }
